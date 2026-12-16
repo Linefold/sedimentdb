@@ -77,6 +77,8 @@ tables for every operation and engine (Dexie and PGlite too), p95s, the methodol
 The [issue tracker example](examples/issue-tracker) with 100,000 issues, sedimentdb on the left and IndexedDB on the
 right, doing the same searches, filters and sorts at the same moment. The badge shows how long each one took.
 
+https://github.com/user-attachments/assets/3727c823-e203-40a1-bcaa-28a50bf13dd9
+
 ## Use cases
 
 **Sync engines and local-first apps.** A sync engine moves changes and resolves conflicts; sedimentdb stores the
