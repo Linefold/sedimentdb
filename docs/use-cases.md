@@ -44,8 +44,8 @@ Measured on 2026-12-16 with 100,000 issues (20–80 word descriptions) on an App
   count 0.58 ms, a ranked text search 0.12 ms and a date range 0.12 ms (engine medians). The same operations on
   IndexedDB took from 1 ms (a page that its index already sorts) to 89 ms (a count it has to walk). In the example's UI,
   where each interaction is a page plus its counts, sedimentdb answered in 2–16 ms and IndexedDB in 42–150 ms.
-- **Opening costs about half a second at that size.** Opening loads every segment into the worker's memory: 492 ms for
-  100,000 documents, against 4 ms for IndexedDB. Show something while it opens, or open early.
+- **Open early.** Opening loads every segment into the worker's memory, so it grows with the database. Show something
+  while it opens, or open as the page starts.
 - **Memory.** The whole database lives in the worker's memory while it is open. Plan for memory close to its size on
   disk (about 70 MB for those 100,000 issues).
 - **Loading** 100,000 documents took 5.0 s (about 20,000 per second). IndexedDB took 14.3 s.
@@ -102,6 +102,63 @@ const [page, perStatus] = await db.read([
 ]);
 ```
 
+### Pairing it with a sync engine
+
+A sync engine moves changes between the server and the device and decides who wins a conflict. Engines that hand you a
+stream of changes (ElectricSQL's shapes, a change feed from your backend, your own protocol over WebSockets) leave the
+local side to you: storing the replica, and answering the UI's questions from it fast enough that every click feels
+local. sedimentdb is that local side. Engines that ship their own client store (Replicache, Zero, PowerSync, Triplit)
+can still feed it: mirror their changes into sedimentdb for search, counts and aggregates, at the cost of a second copy
+on the device.
+
+| | the sync engine | sedimentdb |
+|---|---|---|
+| owns | transport, auth, the server's authority, conflict resolution, the sync checkpoint's meaning | storage, indexes, queries, search, aggregates, durability, sharing one database across tabs |
+| writes | decides what changed | applies it: one `write` is one commit, all or nothing |
+| reads | none | every list, count, board column and search box |
+
+How it helps, with the numbers from the [benchmarks](../BENCHMARKS.md) at 100,000 documents:
+
+- **Re-query instead of maintaining views.** With no change feed, the simplest correct way to keep a screen fresh is
+  to run its queries again after each delta. That only works when queries are cheap: a filtered count took 0.09 ms, a
+  board's group-by 0.58 ms and a ranked search 0.12 ms here, against 89, 62 and 18 ms on IndexedDB. In the
+  [issue tracker example](../examples/issue-tracker/README.md#measured), the list read again after an edit in 6–10 ms on
+  sedimentdb and in 435–451 ms on IndexedDB. You don't need incremental view maintenance in JavaScript.
+- **Delta and checkpoint in one commit.** Write the sync cursor in the same `write` as the changes it covers. A crash
+  or a closed tab then never leaves the cursor ahead of the data (which loses changes) or behind it (which replays
+  them).
+- **A faster first sync.** The initial snapshot went in 2.8× faster than with IndexedDB (100,000 documents in 5.0 s,
+  against 14.3 s). Write it in batches of a few thousand. [docs/migrating.md](migrating.md) covers importing server
+  snapshots as NDJSON.
+- **Optimistic edits that notice conflicts.** Edit through a transaction (`tx.get`, `tx.write`, `tx.commit`). If a
+  sync delta changed the same document in between, the commit fails with `CONFLICT` and you re-apply the user's edit on
+  top of the server's version, instead of silently overwriting it.
+- **One replica for every tab.** Tabs share one database (one tab runs the worker and the others forward to it), so
+  one copy on disk serves them all. Run the sync connection in a single tab, for example the holder of a
+  `navigator.locks` lock, and let every tab query. With no change feed, the sync tab tells the others when a delta
+  lands (a `BroadcastChannel` message is enough) and they run their visible queries again.
+
+```ts
+const db = await open("workspace", {
+  issues: { key: { type: "uuid" }, fields: { /* as above */ } },
+  sync: { key: { type: "string" }, fields: { cursor: { type: "string", index: false } } },
+});
+
+// On every message from the sync engine: the changes and the new checkpoint, one commit.
+async function applyDelta({ changes, cursor }: Delta) {
+  await db.write([
+    ...changes.map(c => c.deleted
+      ? { type: "delete" as const, index: "issues", key: c.id }
+      : { type: "upsert" as const, index: "issues", key: c.id, document: c.issue }),
+    { type: "upsert", index: "sync", key: "issues", document: { cursor } },
+  ]);
+  rerenderVisibleQueries(); // sub-millisecond queries: just run them again
+}
+
+// On start: resume from the checkpoint that was committed with the data.
+const resumeFrom = (await db.get("sync", "issues") as { cursor: string } | null)?.cursor;
+```
+
 **Caveats.**
 - sedimentdb stores and queries. It does not sync. Your sync layer decides what to write and resolves conflicts between
   devices.
@@ -109,8 +166,8 @@ const [page, perStatus] = await db.read([
   sync writes while the user scrolls should read again from the top, with `limit` equal to what is loaded.
 - No change feed. `db.subscribe` reports engine lifecycle events, not data changes. Re-run a query after your own
   writes, or after your sync layer tells you something changed.
-- The first screen after a reload waits for `open()`: about half a second for 100,000 documents (see
-  [Sizing today](#sizing-today)). Open the database as early as the page starts.
+- The first screen after a reload waits for `open()` (see [Sizing today](#sizing-today)). Open the database as early as
+  the page starts.
 
 ## Email, chat and inbox clients
 

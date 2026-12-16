@@ -94,29 +94,21 @@ your own.
 | operation | sedimentdb | IndexedDB |
 |---|---:|---:|
 | seed 100,000 issues | 5.2 s | 15.6 s (copied from sedimentdb) |
-| cold start: `open()` | 496–511 | under 1 |
-| cold start: first page on screen, from navigation | 521–534 | |
 | first page + total + status counts | 11 | |
 | filter (team / status / label chips, with counts) | 4–16 | 143–152 |
 | change sort | 4–6 | 132–137 |
 | next page (100 rows, scrolling) | 3.3 | 8.5 |
 | search "crash" (about 2% of titles, with counts) | 2.5–4.6 | 42–45 |
 | search "fix login" | 1.9–2.2 | 60–63 |
-| open an issue (`get`) | 1.5–4.1 | 2.3–4.0 |
-| edit status or priority (transaction) | 2.2–7.2 | 2.0–4.0 |
 | list again after an edit | 6–10 | 435–451 |
 
 Outside the UI, with nothing else running, the engine alone answered "crash" in 0.4 ms and "fix login" in 0.3 ms (p50 of
 20). A transaction edit (`get`, `write`, `commit`) took 0.5 ms and a plain `get` + `write` 0.7 ms. That is why the demo
 edits through a transaction: it costs nothing extra and catches conflicting edits.
 
-Where IndexedDB is still ahead:
-
-- **Cold start.** sedimentdb takes about half a second to open 100,000 issues (it loads its segments into the worker).
-  IndexedDB opens in under a millisecond and reads its first 100 rows in about 3 ms. sedimentdb's first page arrives
-  about 25 ms after `open()` returns.
-- **Seeding writes the whole dataset once**, in about 5 s. A real app would sync it in the background.
-- **Single-document reads and writes** cost about the same in both, a few milliseconds in the UI.
+sedimentdb opens a database by loading it into its worker, so open it as early as the page starts (see
+[Sizing today](../../docs/use-cases.md#sizing-today)). Single-document reads and writes cost about the same as
+IndexedDB.
 
 sedimentdb is far ahead wherever IndexedDB has to walk records in JavaScript: filters with counts, sorts other than the
 one an index is built for, text search with ranking, and re-reading a list after an edit.

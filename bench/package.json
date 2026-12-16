@@ -7,7 +7,8 @@
     "bench": "node src/run.ts",
     "bench:smoke": "BENCH_SMOKE=1 node src/run.ts",
     "bench:check": "node src/report.ts check",
-    "bench:approve": "node src/report.ts approve"
+    "bench:approve": "node src/report.ts approve",
+    "bench:charts": "node src/report.ts charts"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
