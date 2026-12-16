@@ -1,0 +1,19 @@
+{
+  "name": "sedimentdb-example-issue-tracker",
+  "private": true,
+  "type": "module",
+  "description": "A local-first issue tracker on sedimentdb: 100,000 issues, search as you type, filters, counts, edits, with an IndexedDB comparison.",
+  "scripts": {
+    "dev": "node build.mjs --serve",
+    "build": "node build.mjs",
+    "serve": "node build.mjs --serve-only",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "sedimentdb": "file:../../packages/sedimentdb"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3"
+  }
+}

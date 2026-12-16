@@ -28,9 +28,10 @@ await db.write([
   { type: "upsert", index: "issues", key: crypto.randomUUID(), document: { title: "Fix the login bug", team: "ENG", priority: 2, createdAt: new Date().toISOString() } },
 ]);
 
-// Filter, sort and page.
-const page = await db.query({ from: "issues", where: { type: "eq", field: "team", value: "ENG" }, sort: [desc("priority")], limit: 50, total: true });
-const next = page.page.hasNext ? await db.query({ from: "issues", sort: [desc("priority")], limit: 50, after: page.page.cursor }) : undefined;
+// Filter, sort and page (a cursor resumes the same filter and sort).
+const eng = { from: "issues", where: { type: "eq", field: "team", value: "ENG" }, sort: [desc("priority")], limit: 50 };
+const page = await db.query({ ...eng, total: true });
+const next = page.page.hasNext ? await db.query({ ...eng, after: page.page.cursor }) : undefined;
 
 // Full-text search, ranked by BM25.
 const found = await db.query({ from: "issues", where: { type: "text", field: "title", query: "login bug" } });
@@ -39,11 +40,50 @@ const found = await db.query({ from: "issues", where: { type: "text", field: "ti
 const perTeam = await db.query({ from: "issues", select: { team: "team", issues: count("*") }, groupBy: ["team"] });
 
 // Transactions: snapshot reads, staged writes, conflicts detected at commit.
+const id = page.hits[0].key;
 const tx = await db.transaction();
-const one = await tx.get("issues", someId);
-await tx.write([{ type: "upsert", index: "issues", key: someId, document: { ...one, priority: 1 } }]);
+const one = await tx.get("issues", id);
+await tx.write([{ type: "upsert", index: "issues", key: id, document: { ...one, priority: 1 } }]);
 await tx.commit();
 ```
+
+## Performance
+
+Medians at 100,000 issue-tracker documents in Chromium (Apple M3 Pro), from the benchmark suite in [`bench/`](bench/):
+
+| operation | sedimentdb | IndexedDB | SQLite (wasm, OPFS) | vs IndexedDB |
+|---|--:|--:|--:|--:|
+| count with a filter (team + label) | 0.09 ms | 89 ms | 16 ms | **~990×** |
+| date-range count | 0.12 ms | 19 ms | 0.13 ms | **~160×** |
+| full-text search (top 20, ranked) | 0.12 ms | 18 ms | 0.58 ms | **~150×** |
+| group by status | 0.58 ms | 62 ms | 0.75 ms | **~107×** |
+| filtered page (sorted, 50 rows) | 0.43 ms | 1.05 ms | 6.4 ms | 2.4× |
+| bulk load 100,000 documents | 5.0 s | 14.3 s | 6.5 s | 2.8× |
+| single durable update | 0.24 ms | 0.26 ms | 1.8 ms | ~1× |
+| reopen → first page | 492 ms | 4 ms | 52 ms | slower |
+
+Queries run against indexes held in the worker's memory, so they stay sub-millisecond as data grows; the price is
+paid once when a database opens (about 0.5 s per 100,000 documents today, where IndexedDB reads lazily). Full tables,
+p95s, Dexie and PGlite, the methodology and the caveats are in [BENCHMARKS.md](BENCHMARKS.md). The suite is also a
+test: every engine must return the same answers, and a release is gated on the approved baseline.
+
+![p50 per operation at 100,000 documents, log scale](bench/charts/p50-100000.svg)
+
+## Moving to sedimentdb
+
+```ts
+import { importFromIndexedDB, inferSchema } from "sedimentdb/migrate";
+
+// Copy an existing IndexedDB store (raw, Dexie or localForage) without changing it.
+await importFromIndexedDB(db, "issues", { database: "my-app", store: "issues" });
+```
+
+[docs/migrating.md](docs/migrating.md) covers schemas (`inferSchema` suggests one from your data), IndexedDB, Dexie,
+localForage, PouchDB, SQLite and server snapshots (NDJSON), a safe cutover, and how to translate your queries.
+[docs/use-cases.md](docs/use-cases.md) describes where a local engine like this pays off (local-first and sync-engine
+apps, inboxes, notes, offline field apps, catalogs, analytics and log viewers, extensions, AI apps) and where it does
+not. [examples/issue-tracker](examples/issue-tracker) is a 100,000-issue app with instant search and filters and a
+side-by-side IndexedDB latency comparison.
 
 ## How it works
 
@@ -96,6 +136,9 @@ crates/sedimentdb-core     values, analyzer, hot layer, queries, aggregates, seg
 crates/sedimentdb-engine   commands: writes, transactions, reads, freeze, compaction, recovery, sources
 crates/sedimentdb-wasm     the WebAssembly module (imports a file system and a clock from the worker)
 packages/sedimentdb        the npm package: main-thread client and worker (TypeScript, no runtime dependencies)
+bench/                     browser benchmarks against IndexedDB, Dexie, SQLite and PGlite (also a cross-engine test)
+examples/issue-tracker     a 100,000-issue demo app
+docs/                      use cases and migration guide
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test.

@@ -1,7 +1,9 @@
 //! Transactions: BEGIN/COMMIT/ABORT, staged writes, read views, conflicts and commit frames.
 //!
-//! - A transaction reads the database as it was at BEGIN plus its own staged writes. Views are copy-on-write: an index
-//!   is copied for the open transactions only when a write is about to change it (or the transaction stages into it).
+//! - A transaction reads the database as it was at BEGIN plus its own staged writes. Views are copy-on-write: a view
+//!   shares the live index (`IndexStore` clones are O(1)) until the live index changes, which then copies once for all
+//!   views sharing it. Staged writes wait beside the view's store and are applied (copying it, if still shared) only
+//!   when the transaction reads through the view (`View::settle`), so a transaction that only writes copies nothing.
 //! - Reads leave records: a query (PLAN_QUERY_EXACT) records its whole index, a multi-get or a staged write its key with
 //!   the version the transaction saw (first record wins). Nothing read or staged in an index after the transaction
 //!   staged a clear of it is recorded (it no longer sees anyone else's data there); earlier records stay. COMMIT of a
@@ -18,7 +20,6 @@
 
 use crate::protocol::Protocol;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 use sedimentdb_core::error::{Error, Result, TRANSACTION_ENDED, status};
 use sedimentdb_core::hot::{Doc, IndexStore, Key};
 use sedimentdb_core::mutation::{self, Mutation};
@@ -36,7 +37,7 @@ pub struct Transaction {
     begin_clock: u64,
     catalog_version: u32,
     /// Indexes whose state differs from the live one for this transaction: its begin state plus its staged writes.
-    pub views: BTreeMap<String, Arc<IndexStore>>,
+    pub views: BTreeMap<String, View>,
     staged: BTreeMap<String, Staged>,
     stages: u32,
     /// Query ids count per view (the database has its own counter).
@@ -48,6 +49,31 @@ pub struct Transaction {
 
 impl Transaction {
     fn cleared(&self, index: &str) -> bool { self.staged.get(index).is_some_and(|s| s.clear) }
+}
+
+/// One index as a transaction sees it: its store (as at BEGIN plus applied staged writes) and staged writes not yet
+/// applied, per key the final state.
+#[derive(Clone)]
+pub struct View { pub store: IndexStore, pending: BTreeMap<Key, Option<Doc>> }
+
+impl View {
+    fn new(store: IndexStore) -> View { View { store, pending: BTreeMap::new() } }
+    /// The version of `key` the view holds (staged documents have version 0).
+    fn version(&self, key: &[u8]) -> Option<u64> {
+        match self.pending.get(key) { Some(d) => d.as_ref().map(|d| d.version), None => self.store.docs.get(key).map(|d| d.version) }
+    }
+    /// Stage a write: a clear starts from an empty store; a document write goes into the store when the view owns it,
+    /// else waits.
+    fn stage(&mut self, key: Option<Key>, doc: Option<Doc>) {
+        let Some(k) = key else { self.pending.clear(); self.store.clear(); return };
+        if !self.store.exclusive() { self.pending.insert(k, doc); return; }
+        self.settle();
+        match doc { Some(d) => { self.store.upsert(k, d); } None => self.store.remove(&k) }
+    }
+    /// Apply the waiting writes before a read.
+    pub(crate) fn settle(&mut self) {
+        for (k, d) in std::mem::take(&mut self.pending) { match d { Some(d) => { self.store.upsert(k, d); } None => self.store.remove(&k) } }
+    }
 }
 
 /// One index's staged writes after an optional clear, per key: the final state (None = delete) and the snapshot's
@@ -104,7 +130,7 @@ fn ending(e: Error) -> Error { Error::new(e.status | TRANSACTION_ENDED, e.text) 
 
 /// Estimated staged memory of one document: a fixed 742 for the entry and its view copy, and 4 bytes per analyzed text
 /// byte (word list plus postings). ponytail: an estimate, not allocator truth.
-fn staged_memory(doc: &Doc) -> u64 { 742 + 4 * doc.words.iter().flatten().map(|w| w.len() as u64).sum::<u64>() }
+fn staged_memory(doc: &Doc) -> u64 { 742 + 4 * doc.text_bytes }
 
 impl Protocol {
     pub(crate) fn begin_transaction(&mut self, c: &mut Cursor) -> Result<Vec<u8>> {
@@ -145,7 +171,12 @@ impl Protocol {
 
     /// An index as transaction `txn` (0 = the database) sees it.
     pub(crate) fn store(&self, txn: u32, name: &str) -> Option<&IndexStore> {
-        self.txns.get(&txn).and_then(|t| t.views.get(name)).map(|s| &**s).or_else(|| self.indexes.get(name))
+        self.txns.get(&txn).and_then(|t| t.views.get(name)).map(|v| &v.store).or_else(|| self.indexes.get(name))
+    }
+
+    /// Before transaction `txn` reads index `name`: apply its waiting staged writes there.
+    pub(crate) fn settle(&mut self, txn: u32, name: &str) {
+        if let Some(v) = self.txns.get_mut(&txn).and_then(|t| t.views.get_mut(name)) { v.settle(); }
     }
 
     pub(crate) fn record_index_read(&mut self, txn: u32, index: &str) {
@@ -164,10 +195,8 @@ impl Protocol {
     pub(crate) fn detach(&mut self, name: &str) -> Option<u64> {
         let readers = self.txns.values().filter(|t| t.mode != Mode::Write).map(|t| t.begin_version).max();
         let Some(live) = self.indexes.get(name) else { return readers };
-        let mut copy: Option<Arc<IndexStore>> = None;
         for t in self.txns.values_mut().filter(|t| t.mode != Mode::Write && !t.views.contains_key(name)) {
-            let c = copy.get_or_insert_with(|| Arc::new(live.clone()));
-            t.views.insert(name.to_string(), c.clone());
+            t.views.insert(name.to_string(), View::new(live.clone()));
         }
         readers
     }
@@ -206,21 +235,21 @@ impl Protocol {
         for (m, doc) in muts.iter().zip(docs) {
             let (index, key) = match m { Mutation::Clear { index } => (*index, None), Mutation::Upsert { index, key, .. } | Mutation::Delete { index, key } => (*index, Some(key.to_vec())), _ => unreachable!() };
             let s = t.staged.entry(index.to_string()).or_default();
-            let view = viewed.then(|| Arc::make_mut(t.views.entry(index.to_string()).or_insert_with(|| Arc::new(live[index].clone()))));
+            let view = viewed.then(|| t.views.entry(index.to_string()).or_insert_with(|| View::new(live[index].clone())));
             let Some(k) = key else {
                 s.clear = true;
                 s.writes.clear();
-                if let Some(v) = view { v.clear(); }
+                if let Some(v) = view { v.stage(None, None); }
                 continue;
             };
             let state = match m { Mutation::Upsert { json, .. } => Some((json.to_vec(), staged_memory(doc.as_ref().unwrap()))), _ => None };
-            let seen = view.as_ref().and_then(|v| v.docs.get(&k)).map(|d| d.version);
+            let seen = view.as_ref().and_then(|v| v.version(&k));
             if !s.clear { t.read_keys.entry((index.to_string(), k.clone())).or_insert(seen); }
             match s.writes.get_mut(&k) {
                 Some(w) => w.state = state,
                 None => { s.writes.insert(k.clone(), StagedWrite { state, snapshot: seen }); }
             }
-            if let Some(v) = view { match doc { Some(d) => v.upsert(k, d), None => v.remove(&k) } }
+            if let Some(v) = view { v.stage(Some(k), doc); }
         }
         let memory: u64 = t.staged.values().flat_map(|s| s.writes.values()).map(|w| w.state.as_ref().map_or(0, |(_, m)| *m)).sum();
         if memory > MEMORY_LIMIT { return Err(Error::limit(format!("staged writes need about {memory} bytes; the limit is {MEMORY_LIMIT}"))); }
@@ -403,7 +432,7 @@ impl Protocol {
     pub(crate) fn apply_upsert(&mut self, index: &str, key: Key, doc: Doc, seq: Option<u64>) {
         if let Some(v) = self.detach(index) { self.retain(index, &key, v); }
         self.changes.record(index, seq);
-        self.indexes.get_mut(index).unwrap().upsert(key.clone(), doc.clone());
+        let doc = self.indexes.get_mut(index).unwrap().upsert(key.clone(), doc);
         self.record(None, Some((index, key, Some(doc))));
     }
     pub(crate) fn apply_delete(&mut self, index: &str, key: &[u8], seq: Option<u64>) {

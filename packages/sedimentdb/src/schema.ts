@@ -102,7 +102,7 @@ const wellFormed = (s: string) => !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD8
 const MAX_VALUES = 65_535, MAX_VALUE_BYTES = 4096, MAX_DOCUMENT = 8_388_608;
 const INT = /^(0|-?[1-9]\d*)$/, ISO = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,3})?(Z|([+-])(\d{2}):(\d{2}))$/;
 /** A declared value is valid for its field type (the engine can encode it). */
-function validValue(v: unknown, f: Field): boolean {
+export function validValue(v: unknown, f: Field): boolean {
   switch (f.type) {
     case "string": case "uuid": return typeof v === "string";
     case "boolean": return typeof v === "boolean";

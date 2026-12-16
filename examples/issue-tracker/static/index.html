@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Issue tracker · sedimentdb</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand"><span class="logo" aria-hidden="true"></span>Issues <small>on sedimentdb</small></div>
+      <nav aria-label="Status">
+        <button class="nav" id="all" aria-pressed="true"><span class="lbl">All issues</span><span class="n" id="all-n"></span></button>
+        <div id="statuses"></div>
+      </nav>
+      <div class="side-block">
+        <div class="side-title" id="engine-title">Engine</div>
+        <div class="seg" role="radiogroup" aria-labelledby="engine-title">
+          <button role="radio" data-engine="sedimentdb" aria-checked="true">sedimentdb</button>
+          <button role="radio" data-engine="IndexedDB" aria-checked="false">IndexedDB</button>
+        </div>
+        <label class="check"><input type="checkbox" id="compare"> Also time the other engine</label>
+      </div>
+      <div class="side-block keys">
+        <div class="side-title">Keys</div>
+        <div><kbd>/</kbd> search</div>
+        <div><kbd>j</kbd> <kbd>k</kbd> move</div>
+        <div><kbd>s</kbd> status · <kbd>p</kbd> priority</div>
+        <div><kbd>Esc</kbd> clear search</div>
+      </div>
+      <button class="reset" id="reset">Reset data</button>
+    </aside>
+
+    <main class="main">
+      <header class="toolbar">
+        <div class="search">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>
+          <input id="search" type="search" placeholder="Search titles" autocomplete="off" spellcheck="false" aria-label="Search titles">
+          <kbd>/</kbd>
+        </div>
+        <label class="sort">Sort
+          <select id="sort">
+            <option value="relevance">Best match</option>
+            <option value="updated">Updated</option>
+            <option value="priority">Priority</option>
+            <option value="created">Created</option>
+          </select>
+        </label>
+        <span class="total" id="total" aria-live="polite"></span>
+      </header>
+      <div class="filters">
+        <div class="chips" id="teams" role="group" aria-label="Team"></div>
+        <div class="chips" id="labels" role="group" aria-label="Label"></div>
+      </div>
+      <div class="list" id="list" tabindex="0" role="listbox" aria-label="Issues"><div id="spacer"></div></div>
+    </main>
+
+    <section class="detail" id="detail" aria-label="Issue"><p class="empty">Select an issue</p></section>
+  </div>
+
+  <aside class="hud" id="hud" aria-label="Latency">
+    <div id="hud-rows"></div>
+    <div class="hud-note" id="hud-note"></div>
+    <details><summary>All operations</summary><table id="hud-table"></table></details>
+  </aside>
+
+  <div class="seed" id="seed" hidden>
+    <div class="seed-card">
+      <div class="seed-title" id="seed-title">Seeding</div>
+      <div class="bar"><div id="seed-bar"></div></div>
+      <div class="seed-text" id="seed-text"></div>
+    </div>
+  </div>
+</body>
+</html>

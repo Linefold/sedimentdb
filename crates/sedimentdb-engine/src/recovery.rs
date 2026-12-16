@@ -5,9 +5,9 @@
 use crate::manifest::{manifest_file, segment_file, wal_file, Manifest, SegmentDescriptor};
 use crate::protocol::Protocol;
 use crate::segment::read_file;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use sedimentdb_core::error::{Error, Result};
-use sedimentdb_core::hot::IndexStore;
+use sedimentdb_core::hot::{Doc, IndexStore, Load};
 use sedimentdb_core::mutation::{self, Mutation};
 use sedimentdb_core::segment::{self, Event, Layer, Record};
 use sedimentdb_core::wire::{Cursor, Writer};
@@ -116,9 +116,16 @@ impl Protocol {
             res.iter().filter(|r| r.kind == Kind::Source).filter_map(|r| Some((crate::sources::file_id(&r.name, "source-", ".src")?, handle(r)))),
             res.iter().filter(|r| r.kind == Kind::SourceId).filter_map(|r| crate::sources::file_id(&r.name, "source-id-", ".reserve")),
         );
-        for (d, decoded) in m.segments.iter().zip(segs) {
-            let layer = self.apply_segment(decoded)?;
-            self.durable.add_segment(*d, &layer, false, &self.indexes);
+        for (d, h) in m.segments.iter().zip(segs) {
+            let file = read_file(self.vfs.as_deref_mut().ok_or_else(|| Error::corruption("recovery has no file access"))?, h)?;
+            let (layer, counted) = self.apply_segment(segment::parse(&file)?)?;
+            let count = |i: &str, p: usize| -> Option<Vec<(&str, u64)>> {
+                let (values, counts) = counted.get(i)?;
+                let (t, c) = (values.get(&p).map_or(&[][..], |v| &v[..]), counts.get(p).map_or(&[][..], |v| &v[..]));
+                Some(c.iter().enumerate().filter(|(_, n)| **n > 0).map(|(at, n)| (t[at].as_str(), *n)).collect())
+            };
+            let info = crate::segment::SegmentInfo::of_owned(layer, &self.indexes, &count);
+            self.durable.add_info(*d, info);
         }
 
         let mut w = Writer::new();
@@ -130,7 +137,10 @@ impl Protocol {
     }
 
     /// Read and check every segment a manifest names.
-    fn load_segments(&mut self, m: &Manifest, res: &[Resource]) -> Result<Vec<segment::Decoded>> {
+    /// The file handles of every segment a manifest names, each checked whole (checksum, header, records). The bytes are
+    /// not kept: recovery reads one file at a time again to apply it, so at most one segment is in memory besides the
+    /// documents.
+    fn load_segments(&mut self, m: &Manifest, res: &[Resource]) -> Result<Vec<u32>> {
         let vfs = self.vfs.as_deref_mut().ok_or_else(|| Error::corruption("recovery has no file access"))?;
         m.segments.iter().map(|s: &SegmentDescriptor| {
             let bad = || Error::corruption(format!("segment {} is missing or does not match manifest {}", s.id, m.id));
@@ -140,13 +150,23 @@ impl Protocol {
             if file.len() as u64 != s.bytes { return Err(Error::corruption(format!("segment {} is {} bytes, manifest {} says {}", s.id, file.len(), m.id, s.bytes))); }
             let d = segment::decode(&file)?;
             if (d.header.id, d.header.min_commit_seq, d.header.max_commit_seq) != (s.id, s.min_commit_seq, s.max_commit_seq) { return Err(bad()); }
-            Ok(d)
+            Ok(h)
         }).collect()
     }
 
-    /// Apply a segment's records to the live indexes; returns them as a layer (for statistics).
-    fn apply_segment(&mut self, d: segment::Decoded) -> Result<Layer> {
+    /// Apply a segment's records to the live indexes; returns them as a layer (for statistics). Documents with extracted
+    /// values (format 2) are rebuilt from them and the segment's tables, without parsing their JSON.
+    /// Also answers, per index whose documents all came with extracted values, its values tables and per field and
+    /// table position the documents holding that value (the segment's statistics without hashing every value).
+    #[allow(clippy::type_complexity)]
+    fn apply_segment(&mut self, d: segment::Decoded) -> Result<(Layer, BTreeMap<String, (BTreeMap<usize, Vec<String>>, Vec<Vec<u64>>)>)> {
         let mut layer = Layer::default();
+        // Per index and field: the values table, and the words table as the store's term ids.
+        let mut values: BTreeMap<String, BTreeMap<usize, Vec<String>>> = BTreeMap::new();
+        let mut words: BTreeMap<String, BTreeMap<usize, Vec<u32>>> = BTreeMap::new();
+        let mut loads: BTreeMap<String, Load> = BTreeMap::new();
+        let mut counts: BTreeMap<String, Vec<Vec<u64>>> = BTreeMap::new();
+        let mut uncounted: BTreeSet<String> = BTreeSet::new();
         for r in d.records {
             match r {
                 Record::Create(m) => {
@@ -158,11 +178,39 @@ impl Protocol {
                 }
                 Record::Delete(i) => { self.indexes.remove(&i); layer.event(Event::Delete(i)); }
                 Record::Clear(i) => { if let Some(s) = self.indexes.get_mut(&i) { s.clear(); } layer.event(Event::Clear(i)); }
-                Record::Upsert { index, key, version, json, streamed } => {
+                Record::Table { index, field, words: false, entries } => { values.entry(index).or_default().insert(field, entries); }
+                Record::Table { index, field, words: true, entries } => {
                     let store = self.indexes.get_mut(&index).ok_or_else(|| Error::index_not_found(&index))?;
-                    let mut doc = store.document(&json, version)?;
-                    doc.streamed = streamed;
-                    store.upsert(key.clone(), doc.clone());
+                    if field >= store.index.fields.len() { return Err(Error::corruption(format!("segment table names field {field} of index {index:?}"))); }
+                    let ids = entries.iter().map(|w| store.intern(field, w)).collect();
+                    words.entry(index).or_default().insert(field, ids);
+                }
+                Record::Upsert { index, key, version, json, streamed, extracted } => {
+                    let store = self.indexes.get_mut(&index).ok_or_else(|| Error::index_not_found(&index))?;
+                    let (vt, wt) = (values.get(&index), words.get(&index));
+                    let x = extracted.map(|data| segment::extract(data, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..]))).transpose()?;
+                    let doc = match x {
+                        // Extracted under the index definition the segment was written with: the same field count.
+                        Some(x) if x.present.len() == store.index.fields.len() => {
+                            let mut terms = x.terms;
+                            for (p, t) in terms.iter_mut().enumerate() {
+                                if t.is_empty() { continue; }
+                                let ids = wt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..]);
+                                for e in t.iter_mut() { e.0 = *ids.get(e.0 as usize).ok_or_else(|| Error::corruption("segment file is damaged: a word is not in its table"))?; }
+                                t.sort_unstable();
+                            }
+                            let json = std::str::from_utf8(json).map_or_else(|_| String::from_utf8_lossy(json).into_owned(), str::to_string);
+                            let doc = Doc { version, json, values: x.values, present: x.present, lens: x.lens, terms, streamed, epoch: store.epoch(), ..Doc::default() };
+                            let c = match counts.get_mut(&index) { Some(c) => c, None => counts.entry(index.clone()).or_default() };
+                            if c.len() < x.positions.len() { c.resize(x.positions.len(), Vec::new()); }
+                            for (p, at) in x.positions.iter().enumerate() {
+                                for a in at { let a = *a as usize; if c[p].len() <= a { c[p].resize(a + 1, 0); } c[p][a] += 1; }
+                            }
+                            let load = match loads.get_mut(&index) { Some(l) => l, None => loads.entry(index.clone()).or_default() };
+                            store.upsert_loaded(key.clone(), doc, &x.positions, load)
+                        }
+                        _ => { uncounted.insert(index.clone()); let mut doc = store.document(json, version)?; doc.streamed = streamed; store.upsert(key.clone(), doc) }
+                    };
                     layer.put(&index, key, Some(doc));
                 }
                 Record::Unstated(i, f) => { layer.unstated.insert((i, f)); }
@@ -174,8 +222,15 @@ impl Protocol {
                 }
             }
         }
+        for (index, load) in loads {
+            let vt = values.get(&index);
+            if let Some(s) = self.indexes.get_mut(&index) { s.finish_load(load, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..])); }
+        }
         self.allocated_versions = self.allocated_versions.max(d.header.allocated_versions);
-        Ok(layer)
+        let mut counted = BTreeMap::new();
+        for (i, v) in values { if !uncounted.contains(&i) { let c = counts.remove(&i).unwrap_or_default(); counted.insert(i, (v, c)); } }
+        for (i, c) in counts { if !uncounted.contains(&i) { counted.insert(i, (BTreeMap::new(), c)); } }
+        Ok((layer, counted))
     }
 }
 

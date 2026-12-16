@@ -1,9 +1,13 @@
 name: ci
 
+# Manual only (Actions tab → ci → Run workflow, or `gh workflow run ci -R Linefold/sedimentdb --ref <branch>`).
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
+    inputs:
+      bench_smoke:
+        description: Also run the cross-engine benchmark smoke test (1,000 documents, correctness only; installs Chromium)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -38,3 +42,7 @@ jobs:
       - name: Package contents
         working-directory: packages/sedimentdb
         run: npm run build && npm pack --dry-run
+      - name: Benchmark smoke (cross-engine correctness)
+        if: inputs.bench_smoke
+        working-directory: bench
+        run: npm ci && npx playwright install --with-deps chromium && npm run bench:smoke

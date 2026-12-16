@@ -1,0 +1,56 @@
+name: benchmarks
+
+# Manual only. Runs the browser benchmarks (bench/) in headless Chromium and compares them with bench/baseline.json.
+# A run never changes the baseline: download the `bench-results` artifact (or run locally) and approve with
+# `npm run bench:approve` in a pull request (see bench/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      size:
+        description: Documents per dataset
+        type: choice
+        options: ["10000", "100000"]
+        default: "10000"
+      check:
+        description: Fail when results regress against bench/baseline.json
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the wasm engine
+        run: cargo build --release --target wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the package
+        working-directory: packages/sedimentdb
+        run: npm ci && npm run build
+      - name: Install the benchmarks
+        working-directory: bench
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Run
+        working-directory: bench
+        run: npm run bench
+        env:
+          BENCH_SIZE: ${{ inputs.size }}
+      - name: Compare with the baseline
+        if: inputs.check
+        working-directory: bench
+        run: npm run bench:check
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-results
+          path: bench/results/

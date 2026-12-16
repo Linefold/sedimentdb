@@ -1,0 +1,20 @@
+{
+  "name": "sedimentdb-bench",
+  "private": true,
+  "type": "module",
+  "description": "Browser benchmarks: sedimentdb against IndexedDB, Dexie, SQLite-wasm, PGlite and an in-memory reference, in headless Chromium.",
+  "scripts": {
+    "bench": "node src/run.ts",
+    "bench:smoke": "BENCH_SMOKE=1 node src/run.ts",
+    "bench:check": "node src/report.ts check",
+    "bench:approve": "node src/report.ts approve"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
+    "dexie": "^4.4.7",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.0",
+    "sedimentdb": "file:../packages/sedimentdb"
+  }
+}

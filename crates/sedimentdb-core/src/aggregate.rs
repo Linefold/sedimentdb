@@ -10,12 +10,11 @@
 
 use crate::catalog::FieldType;
 use crate::error::{status, Error, Result};
-use crate::hot::{Doc, IndexStore};
+use crate::hot::{Doc, FxMap, IndexStore};
 use crate::query::{self, Filter};
 use crate::value;
 use crate::wire::{Cursor, Writer};
 use std::cmp::Ordering;
-use std::collections::HashMap;
 
 const MAX_KEYS: usize = 8;
 const MAX_MEASURES: usize = 16;
@@ -438,53 +437,107 @@ fn finish(acc: &Acc, kind: Kind) -> Cell {
     }
 }
 
+/// The distinct cells of each key column, by id (ids follow the cells' hash text), and per canonical value its id.
+struct Cells<'a> { cells: Vec<Vec<Cell>>, ids: Vec<FxMap<String, u32>>, memo: Vec<FxMap<&'a str, u32>> }
+
+impl<'a> Cells<'a> {
+    fn intern(&mut self, col: usize, c: Cell) -> u32 {
+        let mut h = String::new();
+        c.hash_text(&mut h);
+        let cells = &mut self.cells[col];
+        *self.ids[col].entry(h).or_insert_with(|| { cells.push(c); cells.len() as u32 - 1 })
+    }
+    /// The id of a key column's cell for canonical value `s`.
+    fn value(&mut self, col: usize, k: &BKey, s: &'a str) -> u32 {
+        if let Some(id) = self.memo[col].get(s) { return *id; }
+        let c = match (decode_canonical(k.ty, s), k.form) { (Cell::Time(t), Form::Bucket(u)) => Cell::Time(bucket(t, u)), (c, _) => c };
+        let id = self.intern(col, c);
+        self.memo[col].insert(s, id);
+        id
+    }
+}
+
 /// Fold the documents matching `filter`, then having, order, limit: the groups result body.
 pub fn run(store: &IndexStore, filter: &Filter, b: &Bound) -> Result<Vec<u8>> {
-    let mut docs: Vec<(&Vec<u8>, &Doc)> = store.docs.iter().filter(|(k, d)| query::matches(filter, k, d)).collect();
-    docs.sort_by_key(|(_, d)| d.version);
-    let mut index: HashMap<String, usize> = HashMap::new();
+    // Version order, ties (staged documents of a transaction, all version 0) in key order.
+    let mut rows = query::rows(store, filter);
+    let docs = &store.docs;
+    rows.sort_unstable_by(|a, b| docs.version(*a).cmp(&docs.version(*b)).then_with(|| docs.at(*a).0.cmp(docs.at(*b).0)));
+    // Each key column's distinct cells get ids (by their hash text), memoized per canonical value: a group is found by
+    // its tuple of cell ids, the same identity as the tuple's hash text, without building cells per document.
+    let nk = b.keys.len();
+    let mut cells = Cells { cells: vec![Vec::new(); nk], ids: vec![FxMap::default(); nk], memo: vec![FxMap::default(); nk] };
+    // A single-valued key column is read from its postings (one pass in row order) rather than from every document,
+    // unless the field has far more postings than there are matching documents: per row its cell id, or NONE (no
+    // value), or MANY (several values).
+    const NONE: u32 = u32::MAX;
+    const MANY: u32 = u32::MAX - 1;
+    let by_row: Vec<Option<Vec<u32>>> = b.keys.iter().enumerate().map(|(col, k)| {
+        if k.form == Form::Expand { return None; }
+        let m = &store.values[k.pos];
+        if m.values().map(Vec::len).sum::<usize>() > rows.len() * 32 { return None; }
+        let mut ids = vec![NONE; docs.row_end()];
+        for (s, list) in m {
+            let id = cells.value(col, k, s);
+            for r in list { let x = &mut ids[*r as usize]; *x = if *x == NONE { id } else { MANY }; }
+        }
+        Some(ids)
+    }).collect();
+    let mut index: FxMap<Vec<u32>, usize> = FxMap::default();
     let mut groups: Vec<(Vec<Cell>, Vec<Acc>)> = Vec::new();
     let (mut tuples, mut state) = (0u64, 0usize);
     let fresh = || b.measures.iter().map(new_acc).collect::<Vec<_>>();
-    for (_, doc) in docs {
-        let mut lists = Vec::with_capacity(b.keys.len());
+    let mut lists: Vec<Vec<u32>> = vec![Vec::new(); nk];
+    let mut tuple: Vec<u32> = Vec::with_capacity(nk);
+    let mut give: Vec<Give> = Vec::with_capacity(b.measures.len());
+    let mut at = vec![0usize; nk];
+    for r in rows {
+        let doc = docs.doc(r);
         let mut raw = None;
-        for k in &b.keys {
-            let vals = &doc.values[k.pos];
-            let cells: Vec<Cell> = match k.form {
-                Form::Expand => vals.iter().map(|s| decode_canonical(k.ty, s)).collect(),
-                _ if vals.len() > 1 => return Err(bad(format!("field {:?} has several values in one document; group by its expanded form", store.index.fields[k.pos].name))),
-                _ => match (vals.first(), k.form) {
-                    (None, _) => vec![if raw_field(store, doc, k.pos, &mut raw).is_some() { Cell::Null } else { Cell::Absent }],
-                    (Some(s), Form::Bucket(u)) => match decode_canonical(k.ty, s) { Cell::Time(t) => vec![Cell::Time(bucket(t, u))], c => vec![c] },
-                    (Some(s), _) => vec![decode_canonical(k.ty, s)],
-                },
-            };
-            lists.push(cells);
+        for (col, k) in b.keys.iter().enumerate() {
+            let list = &mut lists[col];
+            list.clear();
+            let several = || bad(format!("field {:?} has several values in one document; group by its expanded form", store.index.fields[k.pos].name));
+            match by_row[col].as_ref().map(|ids| ids[r as usize]) {
+                Some(MANY) => return Err(several()),
+                Some(NONE) => {}
+                Some(id) => { list.push(id); continue; }
+                None => {
+                    let vals = &doc.values[k.pos];
+                    if k.form != Form::Expand && vals.len() > 1 { return Err(several()); }
+                    if !vals.is_empty() || k.form == Form::Expand {
+                        for s in vals { list.push(cells.value(col, k, s)); }
+                        continue;
+                    }
+                }
+            }
+            let c = if raw_field(store, doc, k.pos, &mut raw).is_some() { Cell::Null } else { Cell::Absent };
+            list.push(cells.intern(col, c));
         }
         if lists.iter().any(Vec::is_empty) { continue; }
-        let give: Vec<Give> = b.measures.iter().map(|m| gives(m, store, doc, &mut raw)).collect();
+        give.clear();
+        give.extend(b.measures.iter().map(|m| gives(m, store, doc, &mut raw)));
         // Cartesian product, first key outermost.
-        let mut at = vec![0usize; lists.len()];
+        at.iter_mut().for_each(|x| *x = 0);
         loop {
             tuples += 1;
             if tuples > MAX_TUPLES { return Err(limit(format!("groups query passes {MAX_TUPLES} key tuples"))); }
-            let mut h = String::new();
-            for (l, i) in lists.iter().zip(&at) { l[*i].hash_text(&mut h); }
-            let g = match index.get(&h) {
+            tuple.clear();
+            tuple.extend(lists.iter().zip(&at).map(|(l, i)| l[*i]));
+            let g = match index.get(&tuple[..]) {
                 Some(g) => *g,
                 None => {
-                    let cells: Vec<Cell> = lists.iter().zip(&at).map(|(l, i)| l[*i].clone()).collect();
+                    let row: Vec<Cell> = tuple.iter().enumerate().map(|(col, id)| cells.cells[col][*id as usize].clone()).collect();
                     // ponytail: estimated state bytes per group, not allocator truth; good enough to stop runaway queries.
-                    state += 32 * (cells.len() + b.measures.len()) + 64 + cells.iter().map(|c| if let Cell::Text(s) = c { s.len() } else { 0 }).sum::<usize>();
+                    state += 32 * (row.len() + b.measures.len()) + 64 + row.iter().map(|c| if let Cell::Text(s) = c { s.len() } else { 0 }).sum::<usize>();
                     if state > MAX_STATE_BYTES { return Err(limit(format!("groups query state passes {MAX_STATE_BYTES} bytes"))); }
-                    groups.push((cells, fresh()));
-                    index.insert(h, groups.len() - 1);
+                    groups.push((row, fresh()));
+                    index.insert(tuple.clone(), groups.len() - 1);
                     groups.len() - 1
                 }
             };
             for ((acc, m), give) in groups[g].1.iter_mut().zip(&b.measures).zip(&give) { add(acc, m.kind, give); }
-            let mut i = lists.len();
+            let mut i = nk;
             loop {
                 if i == 0 { break; }
                 i -= 1;
@@ -495,7 +548,12 @@ pub fn run(store: &IndexStore, filter: &Filter, b: &Bound) -> Result<Vec<u8>> {
             if at.iter().all(|x| *x == 0) { break; }
         }
     }
-    if b.keys.is_empty() && groups.is_empty() { groups.push((Vec::new(), fresh())); }
+    finish_rows(groups, b)
+}
+
+/// Having, order, limit and the encoded rows of folded groups.
+fn finish_rows(mut groups: Vec<(Vec<Cell>, Vec<Acc>)>, b: &Bound) -> Result<Vec<u8>> {
+    if b.keys.is_empty() && groups.is_empty() { groups.push((Vec::new(), b.measures.iter().map(new_acc).collect())); }
     let mut rows: Vec<Vec<Cell>> = groups.into_iter().map(|(mut cells, accs)| {
         cells.extend(accs.iter().zip(&b.measures).map(|(a, m)| finish(a, m.kind)));
         cells
@@ -532,6 +590,132 @@ pub fn run(store: &IndexStore, filter: &Filter, b: &Bound) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
+
+    /// The fold as it was before postings and cell ids: every document checked by `matches`, groups found by the hash
+    /// text of their cells.
+    fn run_reference(store: &IndexStore, filter: &Filter, b: &Bound) -> Result<Vec<u8>> {
+        let mut docs: Vec<(&Vec<u8>, &Doc)> = store.docs.iter().filter(|(k, d)| query::matches(filter, k, d)).collect();
+        docs.sort_by_key(|(_, d)| d.version);
+        let mut index: HashMap<String, usize> = HashMap::new();
+        let mut groups: Vec<(Vec<Cell>, Vec<Acc>)> = Vec::new();
+        let (mut tuples, mut state) = (0u64, 0usize);
+        let fresh = || b.measures.iter().map(new_acc).collect::<Vec<_>>();
+        for (_, doc) in docs {
+            let mut lists = Vec::with_capacity(b.keys.len());
+            let mut raw = None;
+            for k in &b.keys {
+                let vals = &doc.values[k.pos];
+                let cells: Vec<Cell> = match k.form {
+                    Form::Expand => vals.iter().map(|s| decode_canonical(k.ty, s)).collect(),
+                    _ if vals.len() > 1 => return Err(bad(format!("field {:?} has several values in one document; group by its expanded form", store.index.fields[k.pos].name))),
+                    _ => match (vals.first(), k.form) {
+                        (None, _) => vec![if raw_field(store, doc, k.pos, &mut raw).is_some() { Cell::Null } else { Cell::Absent }],
+                        (Some(s), Form::Bucket(u)) => match decode_canonical(k.ty, s) { Cell::Time(t) => vec![Cell::Time(bucket(t, u))], c => vec![c] },
+                        (Some(s), _) => vec![decode_canonical(k.ty, s)],
+                    },
+                };
+                lists.push(cells);
+            }
+            if lists.iter().any(Vec::is_empty) { continue; }
+            let give: Vec<Give> = b.measures.iter().map(|m| gives(m, store, doc, &mut raw)).collect();
+            let mut at = vec![0usize; lists.len()];
+            loop {
+                tuples += 1;
+                if tuples > MAX_TUPLES { return Err(limit(format!("groups query passes {MAX_TUPLES} key tuples"))); }
+                let mut h = String::new();
+                for (l, i) in lists.iter().zip(&at) { l[*i].hash_text(&mut h); }
+                let g = match index.get(&h) {
+                    Some(g) => *g,
+                    None => {
+                        let cells: Vec<Cell> = lists.iter().zip(&at).map(|(l, i)| l[*i].clone()).collect();
+                        state += 32 * (cells.len() + b.measures.len()) + 64 + cells.iter().map(|c| if let Cell::Text(s) = c { s.len() } else { 0 }).sum::<usize>();
+                        if state > MAX_STATE_BYTES { return Err(limit(format!("groups query state passes {MAX_STATE_BYTES} bytes"))); }
+                        groups.push((cells, fresh()));
+                        index.insert(h, groups.len() - 1);
+                        groups.len() - 1
+                    }
+                };
+                for ((acc, m), give) in groups[g].1.iter_mut().zip(&b.measures).zip(&give) { add(acc, m.kind, give); }
+                let mut i = lists.len();
+                loop {
+                    if i == 0 { break; }
+                    i -= 1;
+                    at[i] += 1;
+                    if at[i] < lists[i].len() { break; }
+                    at[i] = 0;
+                }
+                if at.iter().all(|x| *x == 0) { break; }
+            }
+        }
+        finish_rows(groups, b)
+    }
+
+    #[test]
+    fn groups_match_the_scanning_fold() {
+        let schema = br#"{"t":{"key":{"type":"u64"},"fields":{"team":{"type":"keyword","cardinality":"many"},"tags":{"type":"keyword","cardinality":"many"},
+            "prio":{"type":"i64","cardinality":"many"},"est":{"type":"f64","cardinality":"many"},"at":{"type":"datetime","format":"unix-milliseconds","cardinality":"many"},
+            "flag":{"type":"boolean","cardinality":"many"}},"source":{}}}"#;
+        let index = crate::catalog::Catalog::create(schema).unwrap().indexes[0].clone();
+        let mut x = 0x9E3779B97F4A7C15u64;
+        let mut next = move |n: u64| { x ^= x >> 12; x ^= x << 25; x ^= x >> 27; x.wrapping_mul(0x2545F4914F6CDD1D) % n };
+        let mut checked = 0;
+        for _ in 0..40 {
+            let mut store = IndexStore::new(index.clone());
+            for v in 1..=(next(200) + 1) {
+                let mut d = serde_json::Map::new();
+                let pick = |n: &mut dyn FnMut(u64) -> u64, f: &dyn Fn(u64) -> serde_json::Value| match n(5) { 0 => serde_json::json!([]), 1 => serde_json::json!([f(n(9)), f(n(9))]), _ => f(n(9)) };
+                if next(5) > 0 { d.insert("team".into(), pick(&mut next, &|i| serde_json::json!(["a", "b", "c", "dd"][i as usize % 4]))); }
+                if next(5) > 0 { d.insert("tags".into(), pick(&mut next, &|i| serde_json::json!(format!("t{}", i % 3)))); }
+                if next(5) > 0 { d.insert("prio".into(), pick(&mut next, &|i| serde_json::json!(i as i64 - 4))); }
+                if next(5) > 0 { d.insert("est".into(), pick(&mut next, &|i| serde_json::json!([0.1, 0.2, 1e300, -0.3, 7.0, 1e-9, 3.5, -1e300, 0.7][i as usize]))); }
+                if next(5) > 0 { d.insert("at".into(), pick(&mut next, &|i| serde_json::json!(1_700_000_000_000i64 + i as i64 * 7_000_000_000))); }
+                if next(5) > 0 { d.insert("flag".into(), pick(&mut next, &|i| serde_json::json!(i % 2 == 0))); }
+                let json = serde_json::Value::Object(d).to_string();
+                let key = next(80).to_be_bytes().to_vec();
+                if next(6) == 0 { store.remove(&key); continue; }
+                store.upsert(key, store.document(json.as_bytes(), v).unwrap());
+            }
+            for _ in 0..30 {
+                let fields = ["team", "tags", "prio", "est", "at", "flag"];
+                let mut w = crate::wire::Writer::new();
+                let nk = next(3) as usize;
+                w.u16(nk as u16);
+                let mut names = Vec::new();
+                for i in 0..nk {
+                    let f = fields[next(6) as usize];
+                    let form = if f == "at" { next(3) as u8 } else { next(2) as u8 };
+                    names.push(format!("k{i}"));
+                    w.string16(&format!("k{i}")).u8(form).string16(f);
+                    if form == 2 { w.u8(next(4) as u8); }
+                }
+                let nm = 1 + next(3) as usize;
+                w.u16(nm as u16);
+                for i in 0..nm {
+                    let kind = next(6) as u8;
+                    let f = match kind { 0 => "", 2 | 3 => ["prio", "est"][next(2) as usize], 4 | 5 => ["prio", "est", "at", "team"][next(4) as usize], _ => fields[next(6) as usize] };
+                    names.push(format!("m{i}"));
+                    w.string16(&format!("m{i}")).u8(kind).string16(f).u8((kind != 0 && kind < 4 && next(2) == 0) as u8);
+                }
+                w.u8(0);
+                let no = next(3) as usize;
+                w.u16(no as u16);
+                for _ in 0..no { w.string16(&names[next(names.len() as u64) as usize]).u8(next(2) as u8); }
+                w.u32(1 + next(20) as u32);
+                let bytes = w.finish();
+                let Ok(b) = decode(&mut Cursor::new(&bytes)).and_then(|r| bind(&store, r)) else { continue };
+                let filter = match next(4) {
+                    0 => Filter::All,
+                    1 => query::compile_filter(&store, r#"{"type":"in","field":"team","values":["a","dd"]}"#).unwrap(),
+                    2 => query::compile_filter(&store, r#"{"type":"not","clause":{"type":"exists","field":"tags"}}"#).unwrap(),
+                    _ => query::compile_filter(&store, r#"{"type":"or","clauses":[{"type":"eq","field":"flag","value":true},{"type":"eq","field":"prio","value":2}]}"#).unwrap(),
+                };
+                assert_eq!(run(&store, &filter, &b), run_reference(&store, &filter, &b));
+                checked += 1;
+            }
+        }
+        assert!(checked > 500, "{checked}");
+    }
     #[test]
     fn dates() {
         assert_eq!(iso(0), "1970-01-01T00:00:00.000Z");

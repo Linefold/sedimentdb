@@ -1,9 +1,14 @@
 //! Queries over an index: filter compile + evaluate, sort, cursors, BM25 scoring, projection.
+//!
+//! A filter is answered from the store's postings (`rows`): each node gives its matching rows, ascending. `and` starts
+//! from its most selective clause (estimated from postings sizes) and either intersects the next clause's rows or, when
+//! that clause would produce far more rows than are left, checks the remaining candidates one by one (`matches`, the
+//! per-document definition every postings answer must agree with). `not` complements, `or` unions, `exists` scans.
 
 use crate::analyzer;
 use crate::catalog::{FieldType, KeyType};
 use crate::error::{Error, Result};
-use crate::hot::{Doc, IndexStore, Key};
+use crate::hot::{Doc, IndexStore, Key, Row};
 use crate::value;
 use serde_json::Value as J;
 use std::cmp::Ordering;
@@ -26,8 +31,9 @@ pub enum Filter {
     Keys(BTreeSet<Key>),
     Exists(usize),
     Range(usize, Option<(String, bool)>, Option<(String, bool)>),
-    /// Text field position, analyzed terms, require all.
-    Text(usize, Vec<String>, bool),
+    /// Text field position, analyzed terms, require all, and the terms' ids in the store compiled against (None: no
+    /// document has the word).
+    Text(usize, Vec<String>, bool, Vec<Option<u32>>),
 }
 
 fn invalid_filter() -> Error { Error::invalid("filter is malformed: expected an object with a known \"type\" and its members") }
@@ -98,7 +104,8 @@ fn node(store: &IndexStore, v: &J, depth: usize, nodes: &mut usize) -> Result<Fi
             let all = match o.get("operator").map(|v| v.as_str()) { None => false, Some(Some("or")) => false, Some(Some("and")) => true, _ => return Err(bad()) };
             let terms: BTreeSet<String> = analyzer::words(q).into_iter().collect();
             if terms.len() > MAX_TEXT_TERMS { return Err(bad()); }
-            Filter::Text(pos, terms.into_iter().collect(), all)
+            let ids = terms.iter().map(|t| store.text[pos].id(t)).collect();
+            Filter::Text(pos, terms.into_iter().collect(), all, ids)
         }
         _ => return Err(invalid_filter()),
     })
@@ -138,13 +145,13 @@ pub fn matches(f: &Filter, key: &[u8], doc: &Doc) -> bool {
         Filter::Not(c) => !matches(c, key, doc),
         Filter::In(p, set) => doc.values[*p].iter().any(|v| set.contains(v)),
         Filter::Keys(set) => set.contains(key),
-        Filter::Exists(p) => !doc.values[*p].is_empty() || !doc.words[*p].is_empty(),
+        Filter::Exists(p) => !doc.values[*p].is_empty() || doc.lens[*p] > 0,
         Filter::Range(p, lo, hi) => doc.values[*p].iter().any(|v| {
             lo.as_ref().is_none_or(|(b, inc)| if *inc { v >= b } else { v > b }) && hi.as_ref().is_none_or(|(b, inc)| if *inc { v <= b } else { v < b })
         }),
-        Filter::Text(p, terms, all) => {
-            let has = |t: &String| doc.words[*p].contains(t);
-            if *all { !terms.is_empty() && terms.iter().all(has) } else { terms.iter().any(has) }
+        Filter::Text(p, terms, all, ids) => {
+            let has = |id: &Option<u32>| id.is_some_and(|id| doc.tf(*p, id) > 0);
+            if *all { !terms.is_empty() && ids.iter().all(has) } else { ids.iter().any(has) }
         }
     }
 }
@@ -154,7 +161,7 @@ fn scoring_terms(f: &Filter, out: &mut BTreeSet<(usize, String)>) {
     match f {
         Filter::And(c) | Filter::Or(c) => c.iter().for_each(|x| scoring_terms(x, out)),
         Filter::Not(c) => scoring_terms(c, out),
-        Filter::Text(p, terms, _) => out.extend(terms.iter().map(|t| (*p, t.clone()))),
+        Filter::Text(p, terms, ..) => out.extend(terms.iter().map(|t| (*p, t.clone()))),
         _ => {}
     }
 }
@@ -163,31 +170,155 @@ pub fn has_text(f: &Filter) -> bool {
     match f { Filter::Text(..) => true, Filter::And(c) | Filter::Or(c) => c.iter().any(has_text), Filter::Not(c) => has_text(c), _ => false }
 }
 
-/// BM25 (k1 1.2, b 0.75), with every live document of the index that has the field as the corpus.
-pub fn bm25(store: &IndexStore, f: &Filter, doc: &Doc) -> f64 {
-    let mut pairs = BTreeSet::new();
-    scoring_terms(f, &mut pairs);
-    let mut score = 0.0;
-    for (p, term) in pairs {
-        let (mut n_docs, mut total_len, mut n_term) = (0u64, 0u64, 0u64);
-        for d in store.docs.values() {
-            if !d.present[p] { continue; }
-            n_docs += 1;
-            total_len += d.words[p].len() as u64;
-            if d.words[p].contains(&term) { n_term += 1; }
-        }
-        if n_docs == 0 || n_term == 0 { continue; }
-        let tf = doc.words[p].iter().filter(|w| **w == term).count() as f64;
-        if tf == 0.0 { continue; }
-        let (nn, n) = (n_docs as f64, n_term as f64);
-        let idf = (1.0 + (nn - n + 0.5) / (n + 0.5)).ln();
-        let avgdl = (total_len as f64) / (n_docs as f64);
-        let dl = doc.words[p].len() as f64;
-        // Keep this operation order: scores are compared bit for bit in cursors, so it must never change between builds.
-        let k = if avgdl > 0.0 { (dl / avgdl * 0.75 + 0.25) * 1.2 } else { 0.3 };
-        score += idf * (tf * 2.2) / (k + tf);
+/// BM25 (k1 1.2, b 0.75), with every live document of the index that has the field as the corpus. The corpus
+/// statistics come from the store once per query; per document only its term frequencies and length are read.
+pub struct Scorer { pairs: Vec<(usize, u32, f64, f64)> }
+
+impl Scorer {
+    pub fn new(store: &IndexStore, f: &Filter) -> Scorer {
+        let mut pairs = BTreeSet::new();
+        scoring_terms(f, &mut pairs);
+        let pairs = pairs.into_iter().filter_map(|(p, term)| {
+            let t = &store.text[p];
+            let id = t.id(&term)?;
+            let (n_docs, total_len, n_term) = (t.docs, t.total_len, t.postings[id as usize].len() as u64);
+            if n_docs == 0 || n_term == 0 { return None; }
+            let (nn, n) = (n_docs as f64, n_term as f64);
+            let idf = (1.0 + (nn - n + 0.5) / (n + 0.5)).ln();
+            let avgdl = (total_len as f64) / (n_docs as f64);
+            Some((p, id, idf, avgdl))
+        }).collect();
+        Scorer { pairs }
     }
-    score
+
+    pub fn score(&self, doc: &Doc) -> f64 {
+        let mut score = 0.0;
+        for &(p, id, idf, avgdl) in &self.pairs {
+            let tf = doc.tf(p, id) as f64;
+            if tf == 0.0 { continue; }
+            let dl = doc.lens[p] as f64;
+            // Keep this operation order: scores are compared bit for bit in cursors, so it must never change between builds.
+            let k = if avgdl > 0.0 { (dl / avgdl * 0.75 + 0.25) * 1.2 } else { 0.3 };
+            score += idf * (tf * 2.2) / (k + tf);
+        }
+        score
+    }
+}
+
+/// The rows of the documents matching `f`, ascending.
+pub fn rows(store: &IndexStore, f: &Filter) -> Vec<Row> {
+    let end = store.docs.row_end();
+    match f {
+        Filter::All => store.docs.rows().collect(),
+        Filter::In(p, set) => union(set.iter().filter_map(|v| store.values[*p].get(v)).map(|l| &l[..]).collect(), |r| *r, end),
+        Filter::Keys(set) => { let mut v: Vec<Row> = set.iter().filter_map(|k| store.docs.row(k)).collect(); v.sort_unstable(); v }
+        Filter::Range(p, lo, hi) => union(range(store, *p, lo, hi).map(|l| &l[..]).collect(), |r| *r, end),
+        Filter::Text(p, _, all, ids) => {
+            let lists: Vec<&[(Row, u32)]> = ids.iter().map(|id| id.map_or(&[][..], |i| &store.text[*p].postings[i as usize][..])).collect();
+            if !*all { return union(lists, |x| x.0, end); }
+            let Some(first) = lists.iter().min_by_key(|l| l.len()) else { return Vec::new() };
+            let mut out: Vec<Row> = first.iter().map(|x| x.0).collect();
+            for l in &lists { out = intersect(out, l, |x| x.0); }
+            out
+        }
+        Filter::Exists(p) => store.docs.rows().filter(|r| { let d = store.docs.doc(*r); !d.values[*p].is_empty() || d.lens[*p] > 0 }).collect(),
+        Filter::Not(c) => {
+            let skip = rows(store, c);
+            let mut i = 0;
+            store.docs.rows().filter(|r| { while i < skip.len() && skip[i] < *r { i += 1; } skip.get(i) != Some(r) }).collect()
+        }
+        Filter::Or(c) => {
+            let all: Vec<Vec<Row>> = c.iter().map(|x| rows(store, x)).collect();
+            union(all.iter().map(|l| &l[..]).collect(), |r| *r, end)
+        }
+        Filter::And(c) => {
+            let mut c: Vec<(usize, &Filter)> = c.iter().map(|x| (estimate(store, x), x)).collect();
+            c.sort_by_key(|x| x.0);
+            let Some(((_, first), rest)) = c.split_first() else { return store.docs.rows().collect() };
+            let mut out = rows(store, first);
+            for (e, x) in rest {
+                if out.is_empty() { break; }
+                // Intersect when the clause's rows cost about what checking the candidates one by one would.
+                if *e <= out.len() * 8 { out = intersect(out, &rows(store, x), |r| *r); }
+                else { out.retain(|r| { let (k, d) = store.docs.at(*r); matches(x, k, d) }); }
+            }
+            out
+        }
+    }
+}
+
+/// About how many rows a filter matches (at most the store's documents): chooses the order of `and` clauses.
+fn estimate(store: &IndexStore, f: &Filter) -> usize {
+    let n = store.docs.len();
+    match f {
+        Filter::All | Filter::Not(_) | Filter::Exists(_) => n,
+        Filter::In(p, set) => set.iter().map(|v| store.values[*p].get(v).map_or(0, Vec::len)).sum::<usize>().min(n),
+        Filter::Keys(set) => set.len().min(n),
+        Filter::Range(p, lo, hi) => range(store, *p, lo, hi).map(Vec::len).sum::<usize>().min(n),
+        Filter::Text(p, _, all, ids) => {
+            let df = ids.iter().map(|id| id.map_or(0, |i| store.text[*p].postings[i as usize].len()));
+            if *all { df.min().unwrap_or(0) } else { df.sum::<usize>().min(n) }
+        }
+        Filter::And(c) => c.iter().map(|x| estimate(store, x)).min().unwrap_or(n),
+        Filter::Or(c) => c.iter().map(|x| estimate(store, x)).sum::<usize>().min(n),
+    }
+}
+
+/// The postings lists of the values of field `p` within the bounds.
+fn range<'a>(store: &'a IndexStore, p: usize, lo: &Option<(String, bool)>, hi: &Option<(String, bool)>) -> impl Iterator<Item = &'a Vec<Row>> + 'a {
+    use std::ops::Bound::*;
+    let lo = match lo { None => Unbounded, Some((v, true)) => Included(v.as_str()), Some((v, false)) => Excluded(v.as_str()) };
+    let hi = match hi { None => Unbounded, Some((v, true)) => Included(v.as_str()), Some((v, false)) => Excluded(v.as_str()) };
+    // BTreeMap::range panics on an empty or inverted range; those match nothing.
+    let empty = match (lo, hi) {
+        (Included(a), Included(b)) => a > b,
+        (Included(a) | Excluded(a), Included(b) | Excluded(b)) => a >= b,
+        _ => false,
+    };
+    let m = &store.values[p];
+    (!empty).then(|| m.range::<str, _>((lo, hi)).map(|(_, l)| l)).into_iter().flatten()
+}
+
+/// Rows in any of the ascending lists, ascending.
+fn union<T>(lists: Vec<&[T]>, row: impl Fn(&T) -> Row, end: usize) -> Vec<Row> {
+    let lists: Vec<&[T]> = lists.into_iter().filter(|l| !l.is_empty()).collect();
+    let total: usize = lists.iter().map(|l| l.len()).sum();
+    match lists.len() {
+        0 => Vec::new(),
+        1 => lists[0].iter().map(row).collect(),
+        _ if total * 16 < end => {
+            let mut v: Vec<Row> = lists.iter().flat_map(|l| l.iter().map(&row)).collect();
+            v.sort_unstable();
+            v.dedup();
+            v
+        }
+        _ => {
+            let mut bits = vec![0u64; end.div_ceil(64)];
+            for l in &lists { for x in l.iter() { let r = row(x) as usize; bits[r >> 6] |= 1 << (r & 63); } }
+            let mut v = Vec::with_capacity(total);
+            for (i, mut w) in bits.into_iter().enumerate() {
+                while w != 0 { v.push((i * 64 + w.trailing_zeros() as usize) as Row); w &= w - 1; }
+            }
+            v
+        }
+    }
+}
+
+/// The rows of `a` (ascending) that are also in `b` (ascending by row).
+fn intersect<T>(mut a: Vec<Row>, b: &[T], row: impl Fn(&T) -> Row) -> Vec<Row> {
+    let mut j = 0;
+    if a.len() * 16 < b.len() {
+        a.retain(|r| {
+            j += b[j..].partition_point(|x| row(x) < *r);
+            j < b.len() && row(&b[j]) == *r
+        });
+    } else {
+        a.retain(|r| {
+            while j < b.len() && row(&b[j]) < *r { j += 1; }
+            j < b.len() && row(&b[j]) == *r
+        });
+    }
+    a
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -228,29 +359,33 @@ pub fn compile_sort(store: &IndexStore, text: &str, filter: &Filter) -> Result<V
     Ok(cols)
 }
 
-/// One hit with its sort values (None = missing).
-#[derive(Debug, Clone)]
-pub struct Hit<'a> { pub key: &'a Key, pub doc: &'a Doc, pub score: Option<f64>, pub values: Vec<Option<String>> }
+/// The value of a field sort column for a document: a many-valued field sorts by its least value ascending, its
+/// greatest descending.
+pub fn column_value<'a>(c: &SortColumn, doc: &'a Doc) -> Option<&'a str> {
+    match c.column {
+        Column::Field(p) => if c.descending { doc.values[p].last() } else { doc.values[p].first() }.map(String::as_str),
+        _ => None,
+    }
+}
 
 pub fn sort_values(store: &IndexStore, cols: &[SortColumn], key: &[u8], doc: &Doc, score: Option<f64>) -> Vec<Option<String>> {
     cols.iter().map(|c| match c.column {
         Column::Key => Some(key_text(store.index.key, key)),
         Column::Score => Some(format!("{:016x}", score.unwrap_or(0.0).to_bits())),
-        Column::Field(p) => {
-            let vals = &doc.values[p];
-            // A many-valued field sorts by its least value ascending, its greatest descending.
-            if c.descending { vals.last().cloned() } else { vals.first().cloned() }
-        }
+        Column::Field(_) => column_value(c, doc).map(str::to_string),
     }).collect()
 }
 
+/// One side of a comparison: the field column values (by column position), the key, the score.
+pub struct Side<'a, V: Fn(usize) -> Option<&'a str>> { pub value: V, pub key: &'a [u8], pub score: Option<f64> }
+
 /// Order of two hits under the columns; keys break ties in byte order.
-pub fn compare(cols: &[SortColumn], a: (&[Option<String>], &[u8], Option<f64>), b: (&[Option<String>], &[u8], Option<f64>)) -> Ordering {
+pub fn compare<'a, 'b, A: Fn(usize) -> Option<&'a str>, B: Fn(usize) -> Option<&'b str>>(cols: &[SortColumn], a: Side<'a, A>, b: Side<'b, B>) -> Ordering {
     for (i, c) in cols.iter().enumerate() {
         let o = match c.column {
-            Column::Key => a.1.cmp(b.1),
-            Column::Score => a.2.unwrap_or(0.0).total_cmp(&b.2.unwrap_or(0.0)),
-            Column::Field(_) => match (&a.0[i], &b.0[i]) {
+            Column::Key => a.key.cmp(b.key),
+            Column::Score => a.score.unwrap_or(0.0).total_cmp(&b.score.unwrap_or(0.0)),
+            Column::Field(_) => match ((a.value)(i), (b.value)(i)) {
                 (Some(x), Some(y)) => x.as_bytes().cmp(y.as_bytes()),
                 (None, None) => Ordering::Equal,
                 (None, Some(_)) => return if c.missing_first { Ordering::Less } else { Ordering::Greater },
