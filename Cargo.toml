@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/sedimentdb-core", "crates/sedimentdb-engine", "crates/sedimentdb-wasm"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Linefold/sedimentdb"
+rust-version = "1.85"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

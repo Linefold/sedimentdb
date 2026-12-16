@@ -1,0 +1,11 @@
+[package]
+name = "sedimentdb-core"
+description = "Storage and query core: documents, hot index, segments, row sets, queries"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = { version = "1", features = ["raw_value", "unbounded_depth"] }
+serde = "1"

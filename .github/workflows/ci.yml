@@ -1,0 +1,40 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Rust tests
+        run: cargo test --workspace
+      - name: Build the wasm engine
+        run: cargo build --release --target wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: packages/sedimentdb/package-lock.json
+      - name: Install
+        working-directory: packages/sedimentdb
+        run: npm ci
+      - name: Typecheck
+        working-directory: packages/sedimentdb
+        run: npx tsc --noEmit
+      - name: JS tests
+        working-directory: packages/sedimentdb
+        run: npm test
+      - name: Package contents
+        working-directory: packages/sedimentdb
+        run: npm run build && npm pack --dry-run

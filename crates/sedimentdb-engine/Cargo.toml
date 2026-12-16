@@ -1,0 +1,11 @@
+[package]
+name = "sedimentdb-engine"
+description = "The wire protocol: decodes requests, drives the core, encodes responses"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sedimentdb-core = { path = "../sedimentdb-core" }
+serde_json = "1"

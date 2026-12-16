@@ -1,0 +1,31 @@
+{
+  "name": "sedimentdb",
+  "version": "0.1.0",
+  "description": "A document database for the browser: a Rust/WebAssembly engine in a worker on OPFS, with queries, full-text search, aggregates and transactions.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./worker": { "types": "./dist/worker-entry.d.ts", "default": "./dist/worker-entry.js" },
+    "./sedimentdb.wasm": "./sedimentdb.wasm",
+    "./package.json": "./package.json"
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "sedimentdb.wasm", "LICENSE-MIT", "LICENSE-APACHE"],
+  "sideEffects": ["./dist/worker-entry.js"],
+  "engines": { "node": ">=18" },
+  "keywords": ["database", "browser", "opfs", "wasm", "webassembly", "worker", "full-text-search", "indexeddb-alternative", "offline"],
+  "repository": { "type": "git", "url": "git+https://github.com/Linefold/sedimentdb.git", "directory": "packages/sedimentdb" },
+  "homepage": "https://github.com/Linefold/sedimentdb#readme",
+  "bugs": "https://github.com/Linefold/sedimentdb/issues",
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "prepack": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.ts",
+    "smoke": "npm run build && node test/browser-smoke.mjs"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

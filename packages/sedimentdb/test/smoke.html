@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sedimentdb smoke</title>
+<pre id="out"></pre>
+<script type="module">
+// Real-browser smoke test: the built client and worker on real OPFS (sync access handles in a dedicated module worker),
+// loading the worker and the wasm from their default URLs. Results go to window.__result; the title becomes "done" or
+// "failed".
+const s = await import("../dist/index.js");
+const out = [], log = (l, v) => out.push([l, v]);
+try {
+  await s.removeDatabases();
+  const schema = { docs: { key: { type: "string" }, fields: { title: { type: "string", index: { type: "text", analyzer: "standard" } }, n: { type: "i64", index: { range: true, sort: true } }, tag: { type: "string" } } } };
+  let db = await s.open("smoke", schema);
+  log("write", await db.write(Array.from({ length: 200 }, (_, i) => ({ type: "upsert", index: "docs", key: `d${i}`, document: { title: `doc ${["alpha", "beta", "gamma"][i % 3]} ${i}`, n: i, tag: ["x", "y"][i % 2] } }))));
+  log("count", await db.count("docs"));
+  const p1 = await db.query({ from: "docs", where: { type: "range", field: "n", gte: 50 }, sort: [s.desc("n")], limit: 3, total: true });
+  log("page 1", [p1.hits.map(h => h.key), p1.total]);
+  log("page 2", (await db.query({ from: "docs", where: { type: "range", field: "n", gte: 50 }, sort: [s.desc("n")], limit: 3, total: true, after: p1.page.cursor })).hits.map(h => h.key));
+  log("text", (await db.query({ from: "docs", where: { type: "text", field: "title", query: "beta" }, limit: 3 })).hits.map(h => [h.key, h.score]));
+  log("groups", (await db.query({ from: "docs", select: { tag: "tag", c: s.count("*"), sum: s.sum("n") }, groupBy: ["tag"] })).groups);
+  const tx = await db.transaction();
+  await tx.write([{ type: "delete", index: "docs", key: "d0" }, { type: "upsert", index: "docs", key: "new", document: { title: "fresh", n: -1 } }]);
+  log("commit", await tx.commit());
+  log("getMany", await db.getMany("docs", ["d0", "new", "d1"]));
+  log("flush", (await db.flush()).segmentId !== "0");
+  await db.write([{ type: "upsert", index: "docs", key: "tail", document: { title: "in the wal", n: 1000 } }]);
+  await db.close();
+  db = await s.open("smoke", schema);
+  log("reopened", [await db.count("docs"), await db.get("docs", "tail"), (await db.query({ from: "docs", sort: [s.asc("n")], limit: 2 })).hits.map(h => h.key)]);
+  await db.close();
+  log("databases", await s.databases());
+  await s.removeDatabase("smoke");
+  log("removed", await s.databases());
+  window.__result = out; document.title = "done";
+} catch (e) {
+  window.__result = [...out, ["error", `${e.name} ${e.code ?? ""}: ${e.message}`]]; document.title = "failed";
+}
+document.getElementById("out").textContent = JSON.stringify(window.__result, null, 1);
+</script>
