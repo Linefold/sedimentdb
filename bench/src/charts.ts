@@ -2,11 +2,10 @@
 // near-black page, a hairline-bordered card, dashed gridlines, indigo for sedimentdb. Pure functions, no DOM; report.ts
 // writes the SVGs and rasterises them to 2× PNGs in Playwright's Chromium.
 //
-// Only operations where sedimentdb answers fastest of the engines on the chart are drawn (`wins`). BENCHMARKS.md keeps
-// every operation and every engine.
+// Only operations sedimentdb wins are drawn: at least 1.5× faster than IndexedDB and no slower than any persistent engine
+// in the run, drawn or not (`wins`). BENCHMARKS.md keeps every operation and every engine.
 
-export type Stat = { p50: number };
-export type Engine = { error?: string; load: { ms: number }; ops: Record<string, Stat> };
+type Engine = { error?: string; load: { ms: number }; ops: Record<string, { p50: number }> };
 export type Results = { size: number; env: { machine: string; chromium?: string }; engines: Record<string, Engine> };
 
 /** what an op means to a reader, for headlines and row labels */
@@ -14,27 +13,30 @@ export const OP_TEXT: Record<string, string> = {
   count: "filtered count", range: "date-range count", search: "ranked full-text search", groups: "group by status",
   page: "sorted, filtered page", load: "bulk load", get: "get by id", update: "durable update", reopen: "reopen",
 };
-const ENGINE_TEXT: Record<string, string> = { indexeddb: "IndexedDB", dexie: "Dexie", sqlite: "SQLite", pglite: "PGlite" };
+export const ENGINE_TEXT: Record<string, string> = { indexeddb: "IndexedDB", dexie: "Dexie", sqlite: "SQLite", pglite: "PGlite" };
 
-/** engines sedimentdb is compared with on the charts and in the README table, in that order */
+/** engines sedimentdb is compared with on the charts and in the README table, in that order; speedups are over the first */
 export const RIVALS = ["indexeddb", "sqlite"];
+const BASE = RIVALS[0]!;
 const QUERY_OPS = ["count", "range", "search", "groups", "page"];
 
-export const p50 = (r: Results, engine: string, op: string) => {
+const p50 = (r: Results, engine: string, op: string) => {
   const e = r.engines[engine];
   return !e || e.error ? undefined : op === "load" ? e.load.ms : e.ops[op]?.p50;
 };
 
-/** ops (queries, then load) where sedimentdb is at least 1.5× faster than IndexedDB and no slower than any rival,
- *  sorted by the IndexedDB speedup, largest first */
+/** ops (queries, then load) where sedimentdb is at least 1.5× faster than IndexedDB and no slower than any persistent
+ *  engine in the run (every engine but the in-memory reference, Dexie and PGlite included), sorted by the IndexedDB
+ *  speedup, largest first */
 export function wins(r: Results) {
   return [...QUERY_OPS, "load"]
     .map(op => {
       const own = p50(r, "sedimentdb", op);
       const rivals = RIVALS.map(e => ({ engine: e, ms: p50(r, e, op) }));
-      const idb = rivals[0]!.ms;
+      const idb = p50(r, BASE, op);
       if (own === undefined || !(own > 0) || idb === undefined) return undefined;
-      if (idb / own < 1.5 || rivals.some(x => x.ms !== undefined && x.ms < own)) return undefined;
+      const faster = Object.keys(r.engines).some(e => !e.startsWith("sedimentdb") && e !== "memory" && (p50(r, e, op) ?? Infinity) < own);
+      if (idb / own < 1.5 || faster) return undefined;
       return { op, ms: own, speedup: idb / own, rivals };
     })
     .filter(w => w !== undefined)
@@ -44,7 +46,7 @@ export function wins(r: Results) {
 /** 991×, 15×, 2.8× */
 export const times = (x: number) => `${x >= 10 ? Math.round(x).toLocaleString("en") : x.toFixed(1)}×`;
 /** 0.09 ms, 1.05 ms, 18 ms, 5.0 s */
-export const ms = (x: number) => x >= 1000 ? `${(x / 1000).toFixed(1)} s` : `${x >= 10 ? Math.round(x) : x >= 1 ? x.toFixed(2) : +x.toPrecision(2)} ms`;
+export const ms = (x: number) => x >= 999.5 ? `${(x / 1000).toFixed(1)} s` : `${x >= 9.995 ? Math.round(x) : x >= 1 ? x.toFixed(2) : +x.toFixed(3) || "<0.001"} ms`;
 
 // ---- drawing
 const C = {
@@ -100,7 +102,7 @@ export function speedups(r: Results) {
   const body = ws.map((w, i) => {
     const cy = top + rowH * (i + 0.5);
     return text(x0 - 28, cy - 2, OP_TEXT[w.op]!, { anchor: "end", size: 18 }) +
-      text(x0 - 28, cy + 22, `${ms(w.ms)} vs ${ms(w.rivals[0]!.ms!)}`, { anchor: "end", size: 15, fill: C.muted }) +
+      text(x0 - 28, cy + 22, `${ms(w.ms)} vs ${ms(p50(r, BASE, w.op)!)}`, { anchor: "end", size: 15, fill: C.muted }) +
       `<rect x="${x0}" y="${n(cy - 11)}" width="${n(Math.max(3, x(w.speedup) - x0))}" height="22" rx="4" fill="${i ? C.border : C.indigo}"/>` +
       text(Math.max(3, x(w.speedup) - x0) + x0 + 16, cy + 7, times(w.speedup), { size: 20, weight: 560, fill: i ? C.base : C.indigo });
   }).join("");
@@ -113,7 +115,7 @@ export function speedups(r: Results) {
 export function versus(r: Results) {
   const ws = wins(r).filter(w => w.op !== "load");
   if (!ws.length) return undefined;
-  const engines = ["sedimentdb", ...RIVALS];
+  const engines = ["sedimentdb", ...RIVALS], shown = (j: number) => !j || ws.some(w => w.rivals[j - 1]!.ms !== undefined);
   const x0 = 470, right = 1300, top = 300, barH = 14, gap = 5, rowH = engines.length * (barH + gap) + 34;
   const max = Math.max(...ws.flatMap(w => w.rivals.map(o => o.ms ?? 0)), ...ws.map(w => w.ms));
   const step = [1, 2, 2.5, 5, 10].map(m => m * 10 ** Math.floor(Math.log10(max / 5))).find(s => s >= max / 5)!;
@@ -131,7 +133,7 @@ export function versus(r: Results) {
         text(x0 + bw + 12, y + barH - 2, ms(v), { size: 14, weight: j ? 450 : 600, fill: j ? C.muted : C.indigo });
     });
   });
-  body += engines.map((e, j) => `<rect x="${x0 + j * 160}" y="${bottom + 26}" width="10" height="10" rx="2" fill="${TONES[j]}"/>` +
+  body += engines.map((e, j) => !shown(j) ? "" : `<rect x="${x0 + j * 160}" y="${bottom + 26}" width="10" height="10" rx="2" fill="${TONES[j]}"/>` +
     text(x0 + j * 160 + 18, bottom + 36, ENGINE_TEXT[e] ?? e, { size: 14, fill: C.muted })).join("");
   return svg(bottom + 80 - CARD.y, `Median time per query (lower is better)`, where(r), body);
 }

@@ -54,13 +54,12 @@ Medians at 100,000 issue-tracker documents in Chromium 160 (Apple M3 Pro), from 
 
 ![sedimentdb against IndexedDB: the largest speedups at 100,000 documents](bench/charts/highlights-100000.png)
 
-| operation | sedimentdb | IndexedDB | SQLite (wasm, OPFS) | vs IndexedDB | vs SQLite |
+| operation | sedimentdb | IndexedDB | SQLite | vs IndexedDB | vs SQLite |
 |---|--:|--:|--:|--:|--:|
 | filtered count | **0.09 ms** | 89 ms | 16 ms | **991×** | 178× |
-| date-range count | **0.12 ms** | 19 ms | 0.13 ms | **165×** | 1.1× |
-| ranked full-text search | **0.12 ms** | 18 ms | 0.58 ms | **152×** | 4.8× |
+| date-range count | **0.115 ms** | 19 ms | 0.13 ms | **165×** | 1.1× |
+| ranked full-text search | **0.12 ms** | 18 ms | 0.575 ms | **152×** | 4.8× |
 | group by status | **0.58 ms** | 62 ms | 0.75 ms | **107×** | 1.3× |
-| bulk load | **5.0 s** | 14.3 s | 6.5 s | **2.8×** | 1.3× |
 | sorted, filtered page | **0.43 ms** | 1.05 ms | 6.39 ms | **2.4×** | 15× |
 
 ![Median time per query: sedimentdb, IndexedDB and SQLite at 100,000 documents](bench/charts/versus-100000.png)
@@ -80,8 +79,9 @@ right, doing the same searches, filters and sorts at the same moment. The badge 
 
 ## Use cases
 
-**Sync engines and local-first apps.** A sync engine (Replicache, Zero, ElectricSQL, PowerSync or your own protocol)
-moves changes and resolves conflicts; sedimentdb stores the replica and answers the UI from it. Queries are cheap
+**Sync engines and local-first apps.** A sync engine moves changes and resolves conflicts; sedimentdb stores the
+replica and answers the UI from it. That fits engines that hand you a change stream (ElectricSQL shapes, your own
+protocol), and engines with their own store (Replicache, Zero, PowerSync) can mirror into it for search and aggregates. Queries are cheap
 enough to just run again after every delta, so you don't maintain views by hand. A delta and its sync checkpoint commit
 together, transactions catch an optimistic edit that raced a server change, and every tab shares one replica.
 [docs/use-cases.md](docs/use-cases.md#pairing-it-with-a-sync-engine) shows the pattern in code.
