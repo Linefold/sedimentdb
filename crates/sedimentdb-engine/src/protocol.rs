@@ -147,6 +147,10 @@ impl Protocol {
         let txn = if matches!(tag, tag::PLAN_QUERY_EXACT | tag::PLAN_MULTI_GET | tag::EXECUTE_QUERY_VFS | tag::MATERIALIZE_QUERY_VFS | tag::MATERIALIZE_MULTI_GET_VFS) {
             let txn = c.u32()?;
             self.read_view(txn)?;
+            // A plan reads the index its body names first: the transaction's staged writes there take effect now.
+            if txn != 0 && matches!(tag, tag::PLAN_QUERY_EXACT | tag::PLAN_MULTI_GET) && let Ok(name) = Cursor::new(&payload[4..]).string16() {
+                self.settle(txn, name);
+            }
             txn
         } else { 0 };
         match tag {

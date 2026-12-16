@@ -21,6 +21,36 @@ npm run build && npm pack --dry-run                      # what would be publish
 `npm test` runs the client and worker in Node with an in-memory stand-in for OPFS and `navigator.locks`. Before a
 release, also run the browser smoke test (`node test/browser-smoke.mjs`), which opens a real Chrome on real OPFS.
 
+## CI and releases (all manual)
+
+No workflow runs on push or pull request; start them when you need them (Actions tab → Run workflow, or `gh`):
+
+```sh
+gh workflow run ci -R Linefold/sedimentdb --ref <branch>                        # tests (add -f bench_smoke=true for the cross-engine check)
+gh workflow run benchmarks -R Linefold/sedimentdb --ref <branch> -f size=10000  # benchmarks vs the committed baseline
+gh workflow run release -R Linefold/sedimentdb --ref main                       # publish the version in package.json
+```
+
+A release publishes `packages/sedimentdb/package.json`'s version (bump it and the `version` constant in
+`src/database.ts` first; a test keeps them equal), gated by default on the benchmark check, then tags `v<version>` and
+creates the GitHub release. `dry_run: true` builds and tests without publishing.
+
+## Benchmarks are tests
+
+`bench/` runs the same workloads against sedimentdb, IndexedDB, Dexie, SQLite (wasm, OPFS) and PGlite in headless
+Chromium, checks that every engine returns the same answers, and compares the speedups with `bench/baseline.json`.
+
+```sh
+cd bench && npm ci && npx playwright install chromium
+npm run bench:smoke        # 1,000 documents, correctness across engines
+npm run bench              # BENCH_SIZE=10000 by default
+npm run bench:check        # fails on a wrong answer or a speedup more than 30 % below the baseline
+npm run bench:approve      # accept the new numbers: rewrites bench/baseline.json, BENCHMARKS.md and bench/charts/
+```
+
+A change that moves the numbers on purpose ships with `bench:approve`'s output in the same pull request, so the new
+baseline is reviewed like code. CI never rewrites the baseline.
+
 ## Layout
 
 - `crates/sedimentdb-core`: data model and algorithms with no I/O (values, analyzer, hot layer, queries, aggregates,

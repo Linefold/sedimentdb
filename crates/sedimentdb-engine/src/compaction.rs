@@ -18,6 +18,7 @@ use crate::segment::{read_file, Resident, SegmentInfo};
 use crate::select;
 use std::collections::{BTreeMap, BTreeSet};
 use sedimentdb_core::error::{Error, Result};
+use sedimentdb_core::hot::FxMap;
 use sedimentdb_core::hot::{Doc, Key};
 use sedimentdb_core::segment::{self, crc32c, Event, Header, Layer, Record};
 use sedimentdb_core::wire::{Cursor, Writer};
@@ -65,20 +66,51 @@ fn decode_mask(b: &[u8]) -> Result<Mask> {
     Ok(m)
 }
 
-/// A segment's records as a layer of raw documents (the segment role has no indexes to extract values with).
-fn raw_layer(records: Vec<Record>) -> (Layer, Vec<Event>) {
+/// The word dictionaries of a compaction's output, per index and field: word → id, and the words by id.
+#[derive(Default)]
+struct Dict(BTreeMap<String, BTreeMap<usize, Words>>);
+type Words = (FxMap<String, u32>, Vec<String>);
+
+impl Dict {
+    fn id(&mut self, index: &str, field: usize, word: String) -> u32 {
+        let (ids, words) = self.0.entry(index.to_string()).or_default().entry(field).or_default();
+        *ids.entry(word).or_insert_with_key(|w| { words.push(w.clone()); words.len() as u32 - 1 })
+    }
+    fn words(&self, index: &str, field: usize) -> &[String] { self.0.get(index).and_then(|m| m.get(&field)).map_or(&[][..], |x| &x.1[..]) }
+}
+
+/// A segment's records as a layer of raw documents (the segment role has no indexes to extract values with); documents
+/// a format 2 segment stored with their extracted values keep them, their words as ids of `dict`.
+fn raw_layer(records: Vec<Record>, dict: &mut Dict) -> Result<(Layer, Vec<Event>)> {
     let mut l = Layer::default();
     let mut events = Vec::new();
+    let mut values: BTreeMap<String, BTreeMap<usize, Vec<String>>> = BTreeMap::new();
+    let mut words: BTreeMap<String, BTreeMap<usize, Vec<u32>>> = BTreeMap::new();
     for r in records {
         match r {
             Record::Create(m) => events.push(Event::Create(m)),
             Record::Delete(i) => events.push(Event::Delete(i)),
             Record::Clear(i) => events.push(Event::Clear(i)),
             Record::Unstated(i, f) => { l.unstated.insert((i, f)); }
-            Record::Upsert { index, key, version, json, streamed } => {
-                let mut d = Doc::raw(version, &json);
+            Record::Table { index, field, words: false, entries } => { values.entry(index).or_default().insert(field, entries); }
+            Record::Table { index, field, words: true, entries } => {
+                let ids = entries.into_iter().map(|w| dict.id(&index, field, w)).collect();
+                words.entry(index).or_default().insert(field, ids);
+            }
+            Record::Upsert { index, key, version, json, streamed, extracted } => {
+                let mut d = Doc::raw(version, json);
                 d.streamed = streamed;
-                l.entries.insert((index, key), Some(d));
+                if let Some(data) = extracted {
+                    let (vt, wt) = (values.get(&index), words.get(&index));
+                    let x = segment::extract(data, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..]))?;
+                    let mut terms = x.terms;
+                    for (p, t) in terms.iter_mut().enumerate() {
+                        let ids = wt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..]);
+                        for e in t.iter_mut() { e.0 = *ids.get(e.0 as usize).ok_or_else(|| Error::corruption("segment file is damaged: a word is not in its table"))?; }
+                    }
+                    (d.present, d.values, d.lens, d.terms) = (x.present, x.values, x.lens, terms);
+                }
+                l.entries.insert((index, key), Some(std::sync::Arc::new(d)));
             }
             // Versions kept for readers are masked versions: compaction drops them.
             Record::Source(_) | Record::Retained { .. } => {}
@@ -86,7 +118,7 @@ fn raw_layer(records: Vec<Record>) -> (Layer, Vec<Event>) {
         }
     }
     l.events = events.clone();
-    (l, events)
+    Ok((l, events))
 }
 
 impl Protocol {
@@ -135,14 +167,14 @@ impl Protocol {
         let last = d.segments.iter().position(|x| x.id == req[start + count - 1].id);
         let layers: Vec<&Layer> = d.frozen_layer().into_iter().chain([&d.active]).collect();
         let (mut hkeys, mut hidx) = (BTreeSet::new(), BTreeSet::new());
-        for l in last.map_or(&[][..], |e| &d.info[e + 1..]) { hkeys.extend(l.keys.iter().cloned()); hidx.extend(l.cleared.iter().cloned()); }
+        for l in last.map_or(&[][..], |e| &d.info[e + 1..]) { hkeys.extend(l.keys.keys().cloned()); hidx.extend(l.cleared.iter().cloned()); }
         for l in &layers {
             hkeys.extend(l.entries.keys().cloned());
             for e in &l.events { if let Event::Clear(i) | Event::Delete(i) = e { hidx.insert(i.clone()); } }
         }
         let masks: Vec<Vec<u8>> = (start..start + count).map(|i| {
             let Some(at) = d.segments.iter().position(|x| x.id == req[i].id) else { return encode_mask(&[]) };
-            let mut entries: Vec<(u8, &str, Option<&[u8]>)> = d.info[at].keys.iter().filter(|k| hkeys.contains(*k)).map(|(i, k)| (1, i.as_str(), Some(k.as_slice()))).collect();
+            let mut entries: Vec<(u8, &str, Option<&[u8]>)> = d.info[at].keys.keys().filter(|k| hkeys.contains(*k)).map(|(i, k)| (1, i.as_str(), Some(k.as_slice()))).collect();
             entries.extend(hidx.iter().map(|i| (2, i.as_str(), None)));
             if at == 0 && i == start { entries.push((3, "", None)); }
             encode_mask(&entries)
@@ -155,9 +187,9 @@ impl Protocol {
         let d = &self.durable;
         let info = &d.info[i];
         let newer_layers: Vec<&Layer> = d.frozen_layer().into_iter().chain([&d.active]).collect();
-        let hidden = |k: &(String, Key)| d.info[i + 1..].iter().any(|l| l.keys.contains(k) || l.cleared.contains(&k.0))
+        let hidden = |k: &(String, Key)| d.info[i + 1..].iter().any(|l| l.keys.contains_key(k) || l.cleared.contains(&k.0))
             || newer_layers.iter().any(|l| l.entries.contains_key(k) || l.events.iter().any(|e| matches!(e, Event::Clear(x) | Event::Delete(x) if *x == k.0)));
-        (info.docs.len() as u64, info.docs.iter().filter(|k| !hidden(k)).count() as u64)
+        (info.keys.values().filter(|d| **d).count() as u64, info.keys.iter().filter(|(k, d)| **d && !hidden(k)).count() as u64)
     }
 
     /// START_COMPACTION = 27 (segment role): `u32 outputHandle, u32 scratchHandle, u64 outputId, u64 seed0, u64 seed1,
@@ -179,6 +211,7 @@ impl Protocol {
         if masks.len() != inputs.len() { return Err(Error::invalid(format!("{} masks for {} compaction inputs", masks.len(), inputs.len()))); }
         let vfs = self.vfs.as_deref_mut().ok_or_else(|| Error::corruption("compaction has no file access"))?;
         let mut merged = Layer::default();
+        let mut dict = Dict::default();
         let (mut input_bytes, mut input_docs, mut allocated) = (0u64, 0u64, 0u64);
         for ((h, d), mask) in inputs.iter().zip(&masks) {
             let unreadable = |e: Error| Error::corruption(format!("compaction input segment {}: {}", d.id, e.text));
@@ -187,7 +220,7 @@ impl Protocol {
             if (dec.header.id, dec.header.min_commit_seq, dec.header.max_commit_seq) != (d.id, d.min_commit_seq, d.max_commit_seq) { return Err(Error::corruption(format!("compaction input segment {} does not match its descriptor", d.id))); }
             input_bytes += file.len() as u64;
             allocated = allocated.max(dec.header.allocated_versions);
-            let (layer, events) = raw_layer(dec.records);
+            let (layer, events) = raw_layer(dec.records, &mut dict).map_err(unreadable)?;
             input_docs += layer.entries.values().filter(|d| d.is_some()).count() as u64;
             merged.unstated.extend(layer.unstated.iter().cloned());
             for e in events { merged.event(e); }
@@ -213,7 +246,7 @@ impl Protocol {
         }
         let output_docs = merged.entries.values().filter(|d| d.is_some()).count() as u64;
         let header = Header { id: output_id, min_commit_seq: inputs[0].1.min_commit_seq, max_commit_seq: inputs[inputs.len() - 1].1.max_commit_seq, allocated_versions: allocated };
-        let bytes = segment::encode(&header, &merged);
+        let bytes = segment::encode(&header, &merged, &|i, p| dict.words(i, p));
         let io = |_| Error::corruption(format!("writing compaction output segment {output_id} failed"));
         let mut at = 0;
         while at < bytes.len() { at += vfs.write(out, at as u64, &bytes[at..]).map_err(io)?.max(1); }
@@ -242,9 +275,11 @@ impl Protocol {
         Ok(Vec::new())
     }
 
-    /// A segment's records as a layer of documents with their indexed values (the live indexes extract them).
+    /// A segment's records as a layer of documents with their indexed values (stored with them, or extracted by the live
+    /// indexes).
     pub(crate) fn layer_of(&self, records: Vec<Record>) -> Layer {
         let mut l = Layer::default();
+        let mut values: BTreeMap<String, BTreeMap<usize, Vec<String>>> = BTreeMap::new();
         for r in records {
             match r {
                 Record::Create(m) => l.event(Event::Create(m)),
@@ -252,11 +287,18 @@ impl Protocol {
                 Record::Clear(i) => l.event(Event::Clear(i)),
                 Record::Unstated(i, f) => { l.unstated.insert((i, f)); }
                 Record::Source(_) => {}
+                Record::Table { index, field, words: false, entries } => { values.entry(index).or_default().insert(field, entries); }
+                Record::Table { .. } => {}
                 Record::Retained { index, field, value, count } => { *l.retained.entry(index).or_default().entry((field, value)).or_default() += count; }
-                Record::Upsert { index, key, version, json, streamed } => {
-                    let mut doc = self.indexes.get(&index).and_then(|s| s.document(&json, version).ok()).unwrap_or_else(|| Doc::raw(version, &json));
+                Record::Upsert { index, key, version, json, streamed, extracted } => {
+                    let vt = values.get(&index);
+                    let stored = extracted.and_then(|data| segment::extract(data, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..])).ok());
+                    let mut doc = match stored {
+                        Some(x) => Doc { values: x.values, present: x.present, lens: x.lens, ..Doc::raw(version, json) },
+                        None => self.indexes.get(&index).and_then(|s| s.document(json, version).ok()).unwrap_or_else(|| Doc::raw(version, json)),
+                    };
                     doc.streamed = streamed;
-                    l.put(&index, key, Some(doc));
+                    l.put(&index, key, Some(std::sync::Arc::new(doc)));
                 }
                 Record::Remove { index, key } => l.put(&index, key, None),
             }

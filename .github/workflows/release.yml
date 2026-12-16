@@ -1,18 +1,28 @@
 name: release
 
-# Publishes packages/sedimentdb to npm when a version tag (v0.1.0, …) is pushed.
+# Manual only. Publishes the version in packages/sedimentdb/package.json to npm (with provenance), then tags it and
+# creates the GitHub release. Bump the version in package.json and src/database.ts first (a test keeps them equal).
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      benchmarks:
+        description: Gate the release on the benchmark check against bench/baseline.json
+        type: boolean
+        default: true
+      dry_run:
+        description: Build and test only, publish nothing
+        type: boolean
+        default: false
 
 permissions:
-  contents: read
-  id-token: write # npm provenance
+  contents: write # tag + GitHub release
+  id-token: write # npm provenance / trusted publishing
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     environment: npm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -26,19 +36,31 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Check the tag matches the package version
+      - name: Version
+        id: version
         working-directory: packages/sedimentdb
-        run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-      - working-directory: packages/sedimentdb
-        run: npm ci && npm test && npm run build
-      - name: Publish
-        working-directory: packages/sedimentdb
-        # A version published by hand (the first release was) is skipped instead of failing the run.
         run: |
-          if npm view "sedimentdb@$(node -p 'require("./package.json").version')" version >/dev/null 2>&1; then
-            echo "This version is already on npm; nothing to publish."
-          else
-            npm publish --provenance --access public
-          fi
+          v=$(node -p 'require("./package.json").version')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if npm view "sedimentdb@$v" version >/dev/null 2>&1; then echo "sedimentdb@$v is already on npm: bump the version first"; exit 1; fi
+      - name: Test and build
+        working-directory: packages/sedimentdb
+        run: npm ci && npm test && npm run build
+      - name: Benchmark gate
+        if: inputs.benchmarks
+        working-directory: bench
+        run: npm ci && npx playwright install --with-deps chromium && npm run bench && npm run bench:check
+      - name: Publish
+        if: ${{ !inputs.dry_run }}
+        working-directory: packages/sedimentdb
+        run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Tag and GitHub release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git tag "v$VERSION" && git push origin "v$VERSION"
+          gh release create "v$VERSION" --title "sedimentdb $VERSION" --generate-notes

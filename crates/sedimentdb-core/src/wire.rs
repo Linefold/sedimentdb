@@ -3,6 +3,9 @@
 use crate::error::{Error, Result};
 
 /// Reads a request payload; every failure is status 1 (INVALID).
+#[cold]
+fn short(n: usize, left: usize) -> Error { Error::invalid(format!("request ends early: a field needs {n} bytes, {left} are left")) }
+
 pub struct Cursor<'a> {
     bytes: &'a [u8],
     pos: usize,
@@ -11,20 +14,27 @@ pub struct Cursor<'a> {
 impl<'a> Cursor<'a> {
     pub fn new(bytes: &'a [u8]) -> Self { Self { bytes, pos: 0 } }
     pub fn remaining(&self) -> usize { self.bytes.len() - self.pos }
+    #[inline]
     pub fn take(&mut self, n: usize) -> Result<&'a [u8]> {
         let end = self.pos.checked_add(n).ok_or_else(|| Error::invalid("request field length overflows"))?;
-        if end > self.bytes.len() { return Err(Error::invalid(format!("request ends early: a field needs {n} bytes, {} are left", self.remaining()))); }
+        if end > self.bytes.len() { return Err(short(n, self.remaining())); }
         let out = &self.bytes[self.pos..end];
         self.pos = end;
         Ok(out)
     }
     pub fn rest(&mut self) -> &'a [u8] { let out = &self.bytes[self.pos..]; self.pos = self.bytes.len(); out }
+    #[inline]
     pub fn u8(&mut self) -> Result<u8> { Ok(self.take(1)?[0]) }
+    #[inline]
     pub fn u16(&mut self) -> Result<u16> { Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap())) }
+    #[inline]
     pub fn u32(&mut self) -> Result<u32> { Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap())) }
+    #[inline]
     pub fn u64(&mut self) -> Result<u64> { Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap())) }
     pub fn f64(&mut self) -> Result<f64> { Ok(f64::from_le_bytes(self.take(8)?.try_into().unwrap())) }
+    #[inline]
     pub fn bytes32(&mut self) -> Result<&'a [u8]> { let n = self.u32()? as usize; self.take(n) }
+    #[inline]
     pub fn string16(&mut self) -> Result<&'a str> { let n = self.u16()? as usize; utf8(self.take(n)?) }
     /// string32 / text32: at most 1 MiB.
     pub fn string32(&mut self) -> Result<&'a str> {

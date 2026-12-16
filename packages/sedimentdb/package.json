@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./migrate": { "types": "./dist/migrate.d.ts", "default": "./dist/migrate.js" },
     "./worker": { "types": "./dist/worker-entry.d.ts", "default": "./dist/worker-entry.js" },
     "./sedimentdb.wasm": "./sedimentdb.wasm",
     "./package.json": "./package.json"
@@ -26,6 +27,7 @@
     "smoke": "npm run build && node test/browser-smoke.mjs"
   },
   "devDependencies": {
+    "fake-indexeddb": "^6.2.9",
     "typescript": "^7.0.2"
   }
 }

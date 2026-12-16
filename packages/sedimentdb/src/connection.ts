@@ -1,7 +1,8 @@
 // The main thread's link to an engine worker: the owner tab runs the worker; other tabs are followers whose requests
 // are tunnelled to the owner over a BroadcastChannel.
 //
-// ponytail: election is "ask for a leader for 150 ms, else start a worker that waits for the writer lock"; a follower
+// ponytail: election is "when a connection lock is held, ask for its leader for 150 ms; else start a worker that waits
+// for the writer lock"; a follower
 // watches the owner's connection lock and re-elects when it is released. No route/protocol upgrade handover.
 import { Channel, Failure, type Packet, type PortLike } from "./channel.ts";
 import type { WorkerArgs } from "./worker.ts";
@@ -89,13 +90,18 @@ export class Connection {
 
   /** Find a leader; else run a worker that waits for the writer lock, unless a leader shows up first. */
   private async elect(): Promise<void> {
-    const found = await this.findLeader(150);
+    // Only wait for a leader's answer when some tab holds this database's connection lock; otherwise none exists and
+    // the first open starts its worker at once. Two tabs racing here are settled by the worker's writer lock below.
+    const mayExist = await this.leaderMayExist();
+    const found = mayExist ? await this.findLeader(150) : undefined;
     if (found) return this.follow(found);
     const w = startWorker({ name: this.name, durability: this.args.durability, uploads: this.args.uploads }, this.args.urls);
     for (const ev of ["catalog", "lifecycle", "failed", "trace"]) w.ch.on(ev, p => { this.fire(ev, p); this.post({ kind: "event", sender: this.id, name: ev, packet: p }); });
     const cancel = new AbortController();
     let other: string | undefined;
     const announced = new Promise<string>(res => (this.onLeader = res));
+    // Without the wait, still say hello: a leader the lock check could not see answers, and we follow it.
+    if (!mayExist) this.post({ kind: "hello", sender: this.id });
     try {
       const opened = w.ch.request("open", { data: { schemas: this.args.schemas, maxOpenTransactions: this.args.maxOpenTransactions } }, { signal: cancel.signal });
       const r = await Promise.race([opened, announced.then(id => (other = id))]);
@@ -116,6 +122,13 @@ export class Connection {
       this.ready.catch(e => (this.failure = e));
     };
     this.post({ kind: "leader", sender: this.id });
+  }
+  private async leaderMayExist(): Promise<boolean> {
+    const locks = navigator.locks as LockManager & { query?: () => Promise<LockManagerSnapshot> };
+    if (typeof locks.query !== "function") return true;
+    const prefix = `sedimentdb:${this.name}:connection:`;
+    const { held = [], pending = [] } = await locks.query();
+    return [...held, ...pending].some(l => l.name?.startsWith(prefix));
   }
   private onLeader?: (id: string) => void;
   private findLeader(ms: number): Promise<string | undefined> {

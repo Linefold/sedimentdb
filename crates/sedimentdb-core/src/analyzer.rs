@@ -4,15 +4,22 @@
 /// Every word of `text`, in order, lowercased.
 pub fn words(text: &str) -> Vec<String> {
     let mut out = Vec::new();
-    let mut word = String::new();
-    for c in text.chars() {
-        if c.is_alphanumeric() { word.push(c); } else if !word.is_empty() { out.push(lower(&word)); word.clear(); }
-    }
-    if !word.is_empty() { out.push(lower(&word)); }
+    each_word(text, |w| out.push(w.to_string()));
     out
 }
 
-fn lower(w: &str) -> String { if w.is_ascii() { w.to_ascii_lowercase() } else { w.chars().flat_map(char::to_lowercase).collect() } }
+/// `words` without allocating per word: `f` sees each word in a reused buffer.
+pub fn each_word(text: &str, mut f: impl FnMut(&str)) {
+    let (mut word, mut lower) = (String::new(), String::new());
+    let mut emit = |word: &mut String| {
+        if word.is_ascii() { word.make_ascii_lowercase(); f(word); } else { lower.clear(); lower.extend(word.chars().flat_map(char::to_lowercase)); f(&lower); }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_alphanumeric() { word.push(c); } else if !word.is_empty() { emit(&mut word); }
+    }
+    if !word.is_empty() { emit(&mut word); }
+}
 
 #[cfg(test)]
 mod tests {

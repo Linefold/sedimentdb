@@ -10,7 +10,7 @@ use crate::protocol::{tag, Protocol};
 use std::collections::{BTreeMap, BTreeSet};
 use sedimentdb_core::error::{Error, Result};
 use sedimentdb_core::catalog::Field;
-use sedimentdb_core::hot::{IndexStore, Key};
+use sedimentdb_core::hot::{Doc, FxMap, IndexStore, Key};
 use sedimentdb_core::segment::{self, Event, Header, Layer};
 use sedimentdb_core::vfs::{Handle, Vfs};
 use sedimentdb_core::wire::{Cursor, Writer};
@@ -22,7 +22,7 @@ const SEAL_CHUNK: usize = 262_144;
 const RESIDENT_LIMIT: usize = 8;
 
 /// The frozen layer between FREEZE_HOT and COMMIT_PREPARED_SEGMENT.
-struct Frozen { header: Header, layer: Layer, installed: bool, planned: bool, bytes: u64, generation: u64 }
+struct Frozen { header: Header, layer: Layer, installed: bool, planned: bool, bytes: u64, generation: u64, payload: (u64, [u8; 8]) }
 
 /// A resident layer as far as statistics go: per (index, key) the indexed values of the version it holds (None = deleted),
 /// and the indexes it cleared. Only used for DUMP's `distinctTerms` / `postingMemberships`.
@@ -51,10 +51,10 @@ impl Resident {
     }
 }
 
-/// What the engine keeps of a committed segment: the keys it holds a version or tombstone of and the indexes it cleared or
-/// deleted (what it hides of older segments: compaction masks), and its stored statistics (DUMP).
+/// What the engine keeps of a committed segment: the keys it holds a version (true) or tombstone (false) of and the
+/// indexes it cleared or deleted (what it hides of older segments: compaction masks), and its stored statistics (DUMP).
 #[derive(Default, Clone)]
-pub(crate) struct SegmentInfo { pub keys: BTreeSet<(String, Key)>, pub docs: BTreeSet<(String, Key)>, pub cleared: BTreeSet<String>, pub stored: BTreeMap<String, segment::Terms> }
+pub(crate) struct SegmentInfo { pub keys: BTreeMap<(String, Key), bool>, pub cleared: BTreeSet<String>, pub stored: BTreeMap<String, segment::Terms> }
 
 /// A field with more distinct values than this in one layer keeps no statistics there (they would cost more than they
 /// tell): no stored statistics in a segment, and for a range/sort field no DUMP term counts either.
@@ -67,17 +67,40 @@ fn layer_counts(terms: impl Iterator<Item = (usize, u64)>, fields: &[Field]) -> 
     per.into_iter().filter(|(p, (d, _))| !(*d as usize > MAX_FIELD_TERMS && fields.get(*p).is_some_and(|f| f.range || f.sort))).fold((0, 0), |a, (_, (d, m))| (a.0 + d, a.1 + m))
 }
 
+/// The documents a layer holds of index `i`.
+fn layer_docs<'a>(layer: &'a Layer, i: &str) -> Vec<&'a Doc> {
+    layer.entries.range((i.to_string(), Vec::new())..).take_while(|((n, _), _)| n == i).filter_map(|(_, d)| d.as_deref()).collect()
+}
+
+/// Per (index, field): the values of a layer's documents with their memberships, when the caller counted them.
+pub(crate) type Counted<'c> = dyn Fn(&str, usize) -> Option<Vec<(&'c str, u64)>> + 'c;
+
+/// The documents' values of field `p` with their memberships.
+fn doc_values<'a: 'b, 'b>(docs: &'b [&'a Doc], p: usize) -> impl Iterator<Item = (&'a str, u64)> + 'b {
+    docs.iter().copied().flat_map(move |d| d.values.get(p).into_iter().flatten().map(|v| (v.as_str(), 1)))
+}
+
+/// The distinct values of field `p` with their memberships over the documents' `values` and the retained versions, or
+/// None once there are more than `MAX_FIELD_TERMS`.
+fn field_terms<'a>(values: impl Iterator<Item = (&'a str, u64)>, retained: Option<&'a segment::Terms>, p: usize) -> Option<FxMap<&'a str, u64>> {
+    let mut m: FxMap<&str, u64> = FxMap::default();
+    let kept = retained.into_iter().flatten().filter(|((q, _), _)| *q == p).map(|((_, v), n)| (v.as_str(), *n));
+    for (v, n) in values.chain(kept) {
+        *m.entry(v).or_default() += n;
+        if m.len() > MAX_FIELD_TERMS { return None; }
+    }
+    Some(m)
+}
+
 /// Fields of the indexes a layer has a section for that keep no stored statistics: range/sort fields none of its
 /// documents has a value of, and any field with more than `MAX_FIELD_TERMS` distinct values.
 pub(crate) fn empty_ordered_fields(layer: &Layer, indexes: &BTreeMap<String, IndexStore>) -> BTreeSet<(String, String)> {
     let mut out = BTreeSet::new();
     for i in layer.touched() {
         let Some(store) = indexes.get(&i) else { continue };
-        let docs: Vec<_> = layer.entries.range((i.clone(), Vec::new())..).take_while(|((n, _), _)| *n == i).filter_map(|(_, d)| d.as_ref()).collect();
+        let docs = layer_docs(layer, &i);
         for (p, f) in store.index.fields.iter().enumerate() {
-            let retained = layer.retained.get(&i).into_iter().flatten().filter(|((q, _), _)| *q == p).map(|((_, v), _)| v);
-            let distinct: BTreeSet<&String> = docs.iter().flat_map(|d| d.values.get(p).into_iter().flatten()).chain(retained).collect();
-            if ((f.range || f.sort) && distinct.is_empty()) || distinct.len() > MAX_FIELD_TERMS { out.insert((i.clone(), f.name.clone())); }
+            if field_terms(doc_values(&docs, p), layer.retained.get(&i), p).is_none_or(|m| (f.range || f.sort) && m.is_empty()) { out.insert((i.clone(), f.name.clone())); }
         }
     }
     out
@@ -86,18 +109,38 @@ pub(crate) fn empty_ordered_fields(layer: &Layer, indexes: &BTreeMap<String, Ind
 impl SegmentInfo {
     /// `indexes` = the live indexes (field definitions for the stored statistics).
     pub(crate) fn of(layer: &Layer, indexes: &BTreeMap<String, IndexStore>) -> Self {
+        let mut info = Self::stats(layer, indexes, &|_, _| None);
+        info.keys = layer.entries.iter().map(|(k, d)| (k.clone(), d.is_some())).collect();
+        info
+    }
+    /// As `of`, taking the layer's keys. `counted(index, field)`: the values of the layer's documents with their
+    /// memberships when the caller counted them already (recovery, from the segment's tables).
+    pub(crate) fn of_owned<'c>(layer: Layer, indexes: &BTreeMap<String, IndexStore>, counted: &Counted<'c>) -> Self {
+        let mut info = Self::stats(&layer, indexes, counted);
+        info.keys = layer.entries.into_iter().map(|(k, d)| (k, d.is_some())).collect();
+        info
+    }
+    fn stats<'c>(layer: &Layer, indexes: &BTreeMap<String, IndexStore>, counted: &Counted<'c>) -> Self {
         let mut cleared = BTreeSet::new();
         for e in &layer.events { if let Event::Delete(i) | Event::Clear(i) = e { cleared.insert(i.clone()); } }
-        let unstated: BTreeSet<_> = layer.unstated.union(&empty_ordered_fields(layer, indexes)).cloned().collect();
         let mut stored = BTreeMap::new();
         for i in layer.touched() {
             let Some(store) = indexes.get(&i) else { continue };
-            let skip: BTreeSet<usize> = store.index.fields.iter().enumerate().filter(|(_, f)| unstated.contains(&(i.clone(), f.name.clone()))).map(|(p, _)| p).collect();
-            let mut t = layer.terms(&i);
-            t.retain(|(p, _), _| !skip.contains(p));
+            let docs = layer_docs(layer, &i);
+            let mut t = segment::Terms::new();
+            for (p, f) in store.index.fields.iter().enumerate() {
+                // Fields the layer already knows keep no statistics; the rest unless `empty_ordered_fields` says so.
+                if layer.unstated.contains(&(i.clone(), f.name.clone())) { continue; }
+                let m = match counted(&i, p) {
+                    Some(c) => field_terms(c.into_iter(), layer.retained.get(&i), p).map(|m| m.into_iter().map(|(v, n)| (v.to_string(), n)).collect::<Vec<_>>()),
+                    None => field_terms(doc_values(&docs, p), layer.retained.get(&i), p).map(|m| m.into_iter().map(|(v, n)| (v.to_string(), n)).collect()),
+                };
+                let Some(m) = m else { continue };
+                t.extend(m.into_iter().map(|(v, n)| ((p, v), n)));
+            }
             stored.insert(i, t);
         }
-        SegmentInfo { keys: layer.entries.keys().cloned().collect(), docs: layer.entries.iter().filter(|(_, d)| d.is_some()).map(|(k, _)| k.clone()).collect(), cleared, stored }
+        SegmentInfo { keys: BTreeMap::new(), cleared, stored }
     }
 }
 
@@ -138,9 +181,7 @@ impl Durable {
 
     /// Account a layer that just became a segment: stored statistics, and (live path) a new resident layer.
     pub(crate) fn add_segment(&mut self, d: SegmentDescriptor, layer: &Layer, resident: bool, indexes: &BTreeMap<String, IndexStore>) {
-        self.segments.push(d);
-        self.info.push(SegmentInfo::of(layer, indexes));
-        self.published += 1;
+        self.add_info(d, SegmentInfo::of(layer, indexes));
         if !resident { return; }
         // Index creations published with documents stay a resident layer of their own, which no compaction replaces:
         // the schema outlives any merge of the data.
@@ -148,6 +189,13 @@ impl Durable {
         if creates { self.resident.push(Resident { ids: BTreeSet::from([d.id]), schema: true, ..Resident::default() }); }
         if !creates || !layer.entries.is_empty() || layer.events.iter().any(|e| !matches!(e, Event::Create(_))) { self.resident.push(Resident::of(layer, d.id)); }
         self.limit_resident();
+    }
+
+    /// Account a recovered segment (never resident).
+    pub(crate) fn add_info(&mut self, d: SegmentDescriptor, info: SegmentInfo) {
+        self.segments.push(d);
+        self.info.push(info);
+        self.published += 1;
     }
 
     pub(crate) fn limit_resident(&mut self) {
@@ -282,13 +330,16 @@ impl Protocol {
         let mut layer = std::mem::take(&mut self.durable.active);
         layer.prune_retained(|v, at| self.reader_needs(v, at));
         layer.unstated = empty_ordered_fields(&layer, &self.indexes);
-        let payload = segment::encode(&header, &layer);
+        let indexes = &self.indexes;
+        let payload = segment::encode(&header, &layer, &|i, p| indexes.get(i).map_or(&[][..], |s| s.text[p].words()));
         let mut w = Writer::new();
         w.u64(id).u64(header.min_commit_seq).u64(durable).u64(payload.len() as u64).u32(0);
+        // Its length and checksum: what install checks the file against.
+        let sealed = (payload.len() as u64, payload[payload.len() - 8..].try_into().unwrap());
         self.durable.streaming = Some((payload, 0));
         let generation = self.durable.sources.generation;
         self.durable.sources.generation += 1;
-        self.durable.frozen = Some(Frozen { header, layer, installed: false, planned: false, bytes: 0, generation });
+        self.durable.frozen = Some(Frozen { header, layer, installed: false, planned: false, bytes: 0, generation, payload: sealed });
         self.wal_bytes = 0;
         Ok(w.finish())
     }
@@ -303,7 +354,8 @@ impl Protocol {
     }
 
     /// INSTALL_VFS_SEGMENT = 62: `u64 id, u64 bytes, u32 handle, bytes32 sourceRecord` → `u64 id, u8 kept`. The file is
-    /// read back through the VFS and must be the frozen segment, whole. Source records are never kept (`kept` = 0).
+    /// read back through the VFS and must be the frozen segment, whole: intact (checksum), with its header, length and
+    /// checksum. Source records are never kept (`kept` = 0).
     fn install_segment(&mut self, c: &mut Cursor) -> Result<Vec<u8>> {
         let (id, bytes, handle) = (c.u64()?, c.u64()?, c.u32()?);
         c.bytes32()?;
@@ -312,7 +364,7 @@ impl Protocol {
         let Some(f) = self.durable.frozen.as_ref().filter(|f| f.header.id == id) else { return Err(mismatch()) };
         let vfs = self.vfs.as_deref_mut().ok_or_else(mismatch)?;
         let file = read_file(vfs, handle).map_err(|_| mismatch())?;
-        let ok = file.len() as u64 == bytes && segment::decode(&file).is_ok_and(|d| d.header == f.header);
+        let ok = file.len() as u64 == bytes && (bytes, &file[file.len().saturating_sub(8)..]) == (f.payload.0, &f.payload.1[..]) && segment::verify(&file).is_ok_and(|h| h == f.header);
         if !ok { return Err(mismatch()); }
         let f = self.durable.frozen.as_mut().unwrap();
         f.installed = true;
@@ -389,7 +441,7 @@ impl Protocol {
     }
 
     /// Record an applied mutation in the active layer (called by `prepare_write` for every mutation it applies).
-    pub(crate) fn record(&mut self, e: Option<Event>, entry: Option<(&str, Key, Option<sedimentdb_core::hot::Doc>)>) {
+    pub(crate) fn record(&mut self, e: Option<Event>, entry: Option<(&str, Key, Option<std::sync::Arc<sedimentdb_core::hot::Doc>>)>) {
         if let Some(e) = e { self.durable.active.event(e); }
         if let Some((i, k, d)) = entry { self.durable.active.put(i, k, d); }
     }

@@ -10,7 +10,19 @@ static PEAK: AtomicUsize = AtomicUsize::new(0);
 
 unsafe impl GlobalAlloc for TrackingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        #[cfg(target_arch = "wasm32")]
+        let before = core::arch::wasm32::memory_size(0);
         let p = unsafe { System.alloc(layout) };
+        // The system allocator grows wasm memory by what one request needs (64 KiB steps), and every grow is slow (the
+        // engine renews the memory's buffer, the page's garbage collector takes note): opening a large database took
+        // thousands of them. When it grows, grow ahead by half the memory (at least 16 MiB) with one block taken and
+        // given straight back; it stays with the allocator for the requests that follow.
+        #[cfg(target_arch = "wasm32")]
+        if core::arch::wasm32::memory_size(0) != before {
+            let ahead = Layout::from_size_align((before / 2).max(256) * 65536, 16).unwrap();
+            let q = unsafe { System.alloc(ahead) };
+            if !q.is_null() { unsafe { System.dealloc(q, ahead) }; }
+        }
         if !p.is_null() { let live = LIVE.fetch_add(layout.size(), Relaxed) + layout.size(); PEAK.fetch_max(live, Relaxed); }
         p
     }
