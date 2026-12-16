@@ -65,9 +65,24 @@ Approval is a deliberate step in a pull request; CI never rewrites the baseline:
    artifact of the `benchmarks` workflow into `bench/results/`.
 2. `npm run bench:check` and read what changed.
 3. `npm run bench:approve` writes the newest result of every size in `results/` into `baseline.json` (or pass files:
-   `npm run bench:approve -- results/10000-….json`) and regenerates `../BENCHMARKS.md` and `charts/*.svg` from it. It
+   `npm run bench:approve -- results/10000-….json`) and regenerates `../BENCHMARKS.md`, `charts/` and the README's
+   performance block from it (see [Charts](#charts)). It
    refuses smoke runs and runs with a correctness failure.
-4. Commit `baseline.json`, `BENCHMARKS.md` and `charts/` with the change that moved the numbers, and say why in the PR.
+4. Commit `baseline.json`, `BENCHMARKS.md`, `charts/` and `../README.md` with the change that moved the numbers, and say
+   why in the PR.
 
 The `benchmarks` workflow (manual) builds the package, runs `npm run bench` and `npm run bench:check`, and uploads
 `results/`. The `ci` workflow can run `npm run bench:smoke` as a cross-engine correctness test.
+
+## Charts
+
+`npm run bench:charts` (also run by `bench:approve`) redraws everything below from `baseline.json`, for every size. It
+needs Playwright's Chromium.
+
+- `charts/p50-<size>.svg`: every operation and engine on a log scale, for BENCHMARKS.md.
+- `charts/highlights-<size>`, `speedup-<size>` and `versus-<size>` (`.svg`, plus a 2× `.png` for READMEs and posts):
+  dark cards in the style of [Linear's CI post](https://linear.app/now/ci-bottleneck-reworked), drawn by
+  `src/charts.ts`. They show only the operations sedimentdb wins: at least 1.5× faster than IndexedDB and no slower than
+  SQLite (`wins` in `src/charts.ts`).
+- The block between the `bench:start` and `bench:end` markers in `../README.md`: the table of those operations at the
+  largest size, and the PNGs.

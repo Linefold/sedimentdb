@@ -45,7 +45,7 @@ cd bench && npm ci && npx playwright install chromium
 npm run bench:smoke        # 1,000 documents, correctness across engines
 npm run bench              # BENCH_SIZE=10000 by default
 npm run bench:check        # fails on a wrong answer or a speedup more than 30 % below the baseline
-npm run bench:approve      # accept the new numbers: rewrites bench/baseline.json, BENCHMARKS.md and bench/charts/
+npm run bench:approve      # accept the new numbers: rewrites bench/baseline.json, BENCHMARKS.md, bench/charts/ and the README table
 ```
 
 A change that moves the numbers on purpose ships with `bench:approve`'s output in the same pull request, so the new
