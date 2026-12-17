@@ -211,3 +211,66 @@ fn large_documents_stream_and_survive_reopen() {
     assert_eq!(cleanup(&mut again), [file]);
     assert_eq!(again.answers(), db.answers());
 }
+
+#[test]
+fn a_damaged_segment_falls_back_to_the_previous_manifest() {
+    use sedimentdb_core::wire::Cursor;
+    use sedimentdb_engine::manifest::Manifest;
+    let mut db = Db::open();
+    seed(&mut db);
+    assert!(db.publish());
+    let (old, old_files, old_wals, want) = (db.manifest.clone(), db.dir.clone(), db.wals.clone(), db.answers());
+    db.write(&[delete(2), upsert(7, issue("Newer", "core", 1, &[]))]);
+    assert!(db.publish());
+    // The newest manifest's own segment is damaged; the previous manifest, its WAL and segment are all still there.
+    let newest = format!("segment-{:016}.seg", db.manifest.segments.last().unwrap().id);
+    db.vfs.0.borrow_mut().get_mut(&db.dir[&newest]).unwrap()[60] ^= 0xFF;
+
+    let mut files = old_files.clone();
+    files.extend(db.dir.clone());
+    let mut wals = old_wals.clone();
+    wals.extend(db.wals.clone());
+    let mut again = Db { p: sedimentdb_engine::Protocol::new(), vfs: db.vfs.clone(), dir: files.clone(), wals: wals.clone(), next_handle: db.next_handle,
+        manifest: Manifest::default(), catalog: db.catalog.clone(), seq: db.seq, replay: Vec::new() };
+    again.p.vfs = Some(Box::new(again.vfs.clone()));
+    again.p.schema(0, &again.catalog).unwrap();
+    let mut w = Writer::new();
+    w.u32((files.len() + wals.len()) as u32);
+    for (name, h) in &files {
+        if name.starts_with("manifest-") { w.u8(1).string16(name).u8(1).bytes32(&again.vfs.0.borrow()[h]); } else { w.u8(3).string16(name).u8(1).u32(*h); }
+    }
+    for (name, (id, salt)) in &wals { w.u8(2).string16(name).u8(1).u8(1).u64(*id).u64(*salt).u64(0); }
+    let out = again.ok(tag::RECOVER_DURABLE_STATE, &w.finish());
+    let mut c = Cursor::new(&out);
+    assert_eq!(Manifest::decode(&mut c).unwrap(), old);
+    let orphans: Vec<String> = (0..c.u32().unwrap()).map(|_| c.string16().unwrap().to_string()).collect();
+    assert!(orphans.contains(&newest) && orphans.iter().any(|o| o.starts_with("manifest-")), "{orphans:?}");
+    again.manifest = old;
+    assert_eq!(again.answers(), want, "the previous manifest's state, nothing of the damaged one");
+}
+
+#[test]
+fn schema_changes_published_in_a_segment_survive_reopen() {
+    let catalog = |db: &mut Db| -> Value { serde_json::from_slice(&db.p.schema(2, b"").unwrap()).unwrap() };
+    let change = |db: &mut Db, c: &str| { let rec = db.p.schema(1, c.as_bytes()).unwrap(); db.write_raw(rec).unwrap(); };
+    let mut db = Db::open();
+    seed(&mut db);
+    assert!(db.publish());
+    change(&mut db, r#"{"type":"create","name":"tags","schema":{"key":{"type":"u64"},"fields":{"name":{"type":"keyword","cardinality":"one"}},"source":{}}}"#);
+    assert!(db.publish(), "the create is the segment's only content");
+    for k in 20..23 { db.write(&[upsert(k, issue("More", "core", 1, &[]))]); assert!(db.publish()); }
+    let before = db.manifest.segments.len();
+    let mut merged = false;
+    while compact(&mut db) { merged = true; }
+    assert!(merged && db.manifest.segments.len() < before, "segments merged: the create must survive compaction too");
+    let want = catalog(&mut db);
+    let mut again = db.reopen();
+    assert_eq!(catalog(&mut again), want);
+    assert_eq!(again.answers(), db.answers());
+    // The recovered catalog version lines up with the next change, which a later reopen replays from the WAL.
+    change(&mut again, r#"{"type":"delete","name":"tags"}"#);
+    assert!(again.publish());
+    let want = catalog(&mut again);
+    assert_eq!(want["indexes"].as_array().unwrap().len(), 1);
+    assert_eq!(catalog(&mut again.reopen()), want);
+}

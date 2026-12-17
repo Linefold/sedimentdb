@@ -322,6 +322,8 @@ export class Database {
     });
   }
   stats(): Promise<any> { return this.run("stats", async () => (await this.conn.request("stats")).data); }
+  /** Close this handle. Closing a tab's last handle stops its engine, which first publishes what the write-ahead log
+   *  still holds: the next open then loads already-indexed segments instead of indexing those writes again. */
   close(): Promise<void> { return this.closeFor(new DatabaseClosedError("The database handle is closed", { operation: "close", reason: "closed" })); }
   closeFor(reason: Error): Promise<void> {
     if (this.closing) return this.closing;

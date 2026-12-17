@@ -182,7 +182,10 @@ class Database {
     if (fresh && this.visible === 0n && this.catalog().indexes.length) await this.writeNow(frame(this.e.schema(4)));
     await this.afterOpen(orphans);
     this.check(schemas);
+    this.started = true;
   }
+  /** `start` finished: the database is open (a failed open closes without a checkpoint). */
+  private started = false;
   catalog(): { version: number; indexes: { name: string; source: unknown }[] } { return JSON.parse(this.catalogText); }
   /** The requested schema must equal the stored one (canonical JSON of {index: source}). */
   private check(schemas: Record<string, unknown> | undefined): void {
@@ -741,6 +744,9 @@ class Database {
     clearTimeout(this.idleTimer); clearTimeout(this.ageTimer);
     for (const u of this.uploads.values()) clearTimeout(u.timer);
     this.txns.close();
+    // A clean close publishes what the WAL still holds, as the idle checkpoint would have: the next open then loads a
+    // segment, whose documents are already indexed, instead of indexing every WAL frame again.
+    if (this.started && this.walBytes > 0) await this.run(() => this.freezeOrStop()).catch(() => {});
     await this.tail.catch(() => {});
     this.dir.closeAll();
     for (const r of this.releases) r();

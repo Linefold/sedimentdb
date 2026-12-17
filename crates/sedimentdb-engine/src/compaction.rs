@@ -101,7 +101,7 @@ fn raw_layer(records: Vec<Record>, dict: &mut Dict) -> Result<(Layer, Vec<Event>
                 let mut d = Doc::raw(version, json);
                 d.streamed = streamed;
                 if let Some(data) = extracted {
-                    let (vt, wt) = (values.get(&index), words.get(&index));
+                    let (vt, wt) = (values.get(index), words.get(index));
                     let x = segment::extract(data, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..]))?;
                     let mut terms = x.terms;
                     for (p, t) in terms.iter_mut().enumerate() {
@@ -110,11 +110,11 @@ fn raw_layer(records: Vec<Record>, dict: &mut Dict) -> Result<(Layer, Vec<Event>
                     }
                     (d.present, d.values, d.lens, d.terms) = (x.present, x.values, x.lens, terms);
                 }
-                l.entries.insert((index, key), Some(std::sync::Arc::new(d)));
+                l.entries.insert((index.to_string(), key.to_vec()), Some(std::sync::Arc::new(d)));
             }
             // Versions kept for readers are masked versions: compaction drops them.
             Record::Source(_) | Record::Retained { .. } => {}
-            Record::Remove { index, key } => { l.entries.insert((index, key), None); }
+            Record::Remove { index, key } => { l.entries.insert((index.to_string(), key.to_vec()), None); }
         }
     }
     l.events = events.clone();
@@ -291,16 +291,16 @@ impl Protocol {
                 Record::Table { .. } => {}
                 Record::Retained { index, field, value, count } => { *l.retained.entry(index).or_default().entry((field, value)).or_default() += count; }
                 Record::Upsert { index, key, version, json, streamed, extracted } => {
-                    let vt = values.get(&index);
+                    let vt = values.get(index);
                     let stored = extracted.and_then(|data| segment::extract(data, |p| vt.and_then(|m| m.get(&p)).map_or(&[][..], |v| &v[..])).ok());
                     let mut doc = match stored {
                         Some(x) => Doc { values: x.values, present: x.present, lens: x.lens, ..Doc::raw(version, json) },
-                        None => self.indexes.get(&index).and_then(|s| s.document(json, version).ok()).unwrap_or_else(|| Doc::raw(version, json)),
+                        None => self.indexes.get(index).and_then(|s| s.document(json, version).ok()).unwrap_or_else(|| Doc::raw(version, json)),
                     };
                     doc.streamed = streamed;
-                    l.put(&index, key, Some(std::sync::Arc::new(doc)));
+                    l.put(index, key.to_vec(), Some(std::sync::Arc::new(doc)));
                 }
-                Record::Remove { index, key } => l.put(&index, key, None),
+                Record::Remove { index, key } => l.put(index, key.to_vec(), None),
             }
         }
         l
