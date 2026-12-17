@@ -84,7 +84,7 @@ impl Protocol {
         let wal = |id: u64| res.iter().find(|r| r.kind == Kind::Wal && r.name == wal_file(id)).and_then(|r| match r.available { Available::Wal(w) => Some(w), _ => None });
         let mut manifests: Vec<(u64, &Resource)> = res.iter().filter(|r| r.kind == Kind::Manifest).filter_map(|r| Some((id_of(&r.name, "manifest-", ".json")?, r))).collect();
         manifests.sort_by_key(|(id, _)| std::cmp::Reverse(*id));
-        let stored = self.catalog.clone();
+        let stored = self.stored_catalog.clone();
         // Newest first: rebuild from a manifest's segments in one pass (each file read, checked and applied once). A segment
         // that is missing or fails its checks undoes the attempt, and the next older manifest is tried.
         let mut chosen = None;
@@ -184,7 +184,9 @@ impl Protocol {
                         // A create recorded after the stored catalog was written (a schema change that reached a segment
                         // before this open): the catalog takes the index and the version the change made.
                         if self.catalog.indexes.iter().all(|i| i.id != index.id) {
-                            self.catalog.next_index_id = self.catalog.next_index_id.max(index.id.saturating_add(1));
+                            if self.catalog.index(&index.name).is_some() { return Err(Error::corruption(format!("segment creates index {:?}, which exists", index.name))); }
+                            let next = index.id.checked_add(1).ok_or_else(|| Error::corruption("segment index id is out of range"))?;
+                            self.catalog.next_index_id = self.catalog.next_index_id.max(next);
                             self.catalog.indexes.push(index.clone());
                             self.catalog.fingerprint = None;
                         }
@@ -198,7 +200,7 @@ impl Protocol {
                     // A deletion is one schema change: one catalog version.
                     if let Some(at) = self.catalog.indexes.iter().position(|x| x.name == i) {
                         self.catalog.indexes.remove(at);
-                        self.catalog.version = self.catalog.version.saturating_add(1);
+                        self.catalog.version = self.catalog.version.checked_add(1).ok_or_else(|| Error::corruption("catalog version out of range"))?;
                         self.catalog.fingerprint = None;
                     }
                     self.indexes.remove(&i);

@@ -10,10 +10,13 @@
   so opening no longer re-parses and re-analyses documents (100,000 documents: 2.7 s → 0.49 s). The first tab no
   longer waits 150 ms for another tab before starting its engine (empty database: ~180 ms → ~15 ms). Small
   transactions commit in microseconds instead of copying the index.
-- **Faster reopen.** A clean `close()` publishes what the write-ahead log still holds, so the next open loads
-  segments (documents already indexed) instead of indexing every logged write again. Recovery reads, checks and
-  applies each segment once (it read and parsed every segment twice) and parses records without copying index names
-  and keys. Reopen in Chromium: 10,000 documents 145 → 66 ms, 100,000 documents 454 → 375 ms.
+- **Faster reopen.** A clean `close()` publishes what the write-ahead log still holds and merges segments, as the idle
+  checkpoint does 5 s after the last write, so the next open loads already-indexed segments instead of indexing every
+  logged write again (a page that unloads without `close()` keeps relying on the idle and hidden-page checkpoints).
+  Recovery reads, checks and applies each segment once (it read and parsed every segment twice) and parses records
+  without copying index names and keys. Reopen in Chromium after a clean close: 10,000 documents 145 -> 67 ms,
+  100,000 documents 454 -> ~377 ms (recovery alone, without the close checkpoint: 100,000 documents 454 -> ~408 ms).
+  A segment that passes its checksum but does not parse now stops recovery instead of opening an older manifest.
 - **Fix: schema changes published into a segment survive a reopen.** An `unsafeCreateIndex` / `unsafeDeleteIndex`
   followed by a checkpoint (the idle one, 5 s after the last write, or a close) left the reopened database with the
   previous schema, and the new index answered `INDEX_NOT_FOUND`. Recovery now applies a segment's index creations and

@@ -320,7 +320,11 @@ class Database {
   checkpoint(): void {
     clearTimeout(this.idleTimer); clearTimeout(this.ageTimer); this.idleTimer = this.ageTimer = undefined;
     if (this.failure || this.closing) return;
-    void this.run(async () => { if (this.walBytes > 0 && (await this.freezeOrStop())) for (let i = 0; i < 8 && (await this.compact()); i++); }).catch(() => {});
+    void this.run(() => this.publishWal(() => this.freezeOrStop())).catch(() => {});
+  }
+  /** Freeze what the WAL holds into a segment, then merge segments while the compaction policy selects some. */
+  private async publishWal(freeze: () => Promise<bigint>): Promise<void> {
+    if (this.walBytes > 0 && (await freeze())) for (let i = 0; i < 8 && (await this.compact()); i++);
   }
   private async freezeOrStop(durable = this.visible): Promise<bigint> {
     try { return await this.freeze(durable); } catch (e) { this.stop(e); }
@@ -744,9 +748,10 @@ class Database {
     clearTimeout(this.idleTimer); clearTimeout(this.ageTimer);
     for (const u of this.uploads.values()) clearTimeout(u.timer);
     this.txns.close();
-    // A clean close publishes what the WAL still holds, as the idle checkpoint would have: the next open then loads a
-    // segment, whose documents are already indexed, instead of indexing every WAL frame again.
-    if (this.started && this.walBytes > 0) await this.run(() => this.freezeOrStop()).catch(() => {});
+    // A clean close publishes what the WAL still holds, as the idle checkpoint would have: the next open then loads
+    // segments, whose documents are already indexed, instead of indexing every WAL frame again. A failure here is not
+    // reported (the WAL still holds every write; the next open replays it).
+    if (this.started) await this.run(() => this.publishWal(() => this.freeze())).catch(() => {});
     await this.tail.catch(() => {});
     this.dir.closeAll();
     for (const r of this.releases) r();

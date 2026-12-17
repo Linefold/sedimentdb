@@ -11,33 +11,33 @@
 <line class="g" x1="595.0" x2="595.0" y1="52" y2="980"/><text class="s" x="595.0" y="994" text-anchor="middle">100</text>
 <line class="g" x1="690.0" x2="690.0" y1="52" y2="980"/><text class="s" x="690.0" y="994" text-anchor="middle">1,000</text>
 <text class="t" x="110" y="106.5" text-anchor="end" font-weight="600">load (total)</text>
-<rect class="sedimentdb" x="120" y="58" width="511.5" height="11" rx="2"><title>sedimentdb load: 242 ms</title></rect>
-<text class="s" x="635.5" y="67">242</text>
-<rect class="sedimentdb-relaxed" x="120" y="71" width="509.8" height="11" rx="2"><title>sedimentdb-relaxed load: 232 ms</title></rect>
-<text class="s" x="633.8" y="80">232</text>
+<rect class="sedimentdb" x="120" y="58" width="511.2" height="11" rx="2"><title>sedimentdb load: 240 ms</title></rect>
+<text class="s" x="635.2" y="67">240</text>
+<rect class="sedimentdb-relaxed" x="120" y="71" width="508.7" height="11" rx="2"><title>sedimentdb-relaxed load: 226 ms</title></rect>
+<text class="s" x="632.7" y="80">226</text>
 <rect class="indexeddb" x="120" y="84" width="566.0" height="11" rx="2"><title>indexeddb load: 907 ms</title></rect>
 <text class="s" x="690.0" y="93">907</text>
-<rect class="dexie" x="120" y="97" width="566.8" height="11" rx="2"><title>dexie load: 926 ms</title></rect>
-<text class="s" x="690.8" y="106">926</text>
-<rect class="sqlite" x="120" y="110" width="526.4" height="11" rx="2"><title>sqlite load: 347 ms</title></rect>
-<text class="s" x="650.4" y="119">347</text>
-<rect class="pglite" x="120" y="123" width="517.6" height="11" rx="2"><title>pglite load: 281 ms</title></rect>
-<text class="s" x="641.6" y="132">281</text>
-<rect class="memory" x="120" y="136" width="320.2" height="11" rx="2"><title>memory load: 2.34 ms</title></rect>
-<text class="s" x="444.2" y="145">2.34</text>
+<rect class="dexie" x="120" y="97" width="567.1" height="11" rx="2"><title>dexie load: 932 ms</title></rect>
+<text class="s" x="691.1" y="106">932</text>
+<rect class="sqlite" x="120" y="110" width="526.7" height="11" rx="2"><title>sqlite load: 350 ms</title></rect>
+<text class="s" x="650.7" y="119">350</text>
+<rect class="pglite" x="120" y="123" width="514.6" height="11" rx="2"><title>pglite load: 261 ms</title></rect>
+<text class="s" x="638.6" y="132">261</text>
+<rect class="memory" x="120" y="136" width="321.0" height="11" rx="2"><title>memory load: 2.40 ms</title></rect>
+<text class="s" x="445.0" y="145">2.40</text>
 <text class="t" x="110" y="205" text-anchor="end" font-weight="600">reopen</text>
-<rect class="sedimentdb" x="120" y="163" width="457.5" height="11" rx="2"><title>sedimentdb reopen: 65.5 ms</title></rect>
-<text class="s" x="581.5" y="172">65.5</text>
-<rect class="sedimentdb-relaxed" x="120" y="176" width="457.3" height="11" rx="2"><title>sedimentdb-relaxed reopen: 65.1 ms</title></rect>
-<text class="s" x="581.3" y="185">65.1</text>
-<rect class="indexeddb" x="120" y="189" width="332.8" height="11" rx="2"><title>indexeddb reopen: 3.19 ms</title></rect>
-<text class="s" x="456.8" y="198">3.19</text>
-<rect class="dexie" x="120" y="202" width="354.3" height="11" rx="2"><title>dexie reopen: 5.37 ms</title></rect>
-<text class="s" x="478.3" y="211">5.37</text>
-<rect class="sqlite" x="120" y="215" width="440.4" height="11" rx="2"><title>sqlite reopen: 43.3 ms</title></rect>
-<text class="s" x="564.4" y="224">43.3</text>
-<rect class="pglite" x="120" y="228" width="503.5" height="11" rx="2"><title>pglite reopen: 199 ms</title></rect>
-<text class="s" x="627.5" y="237">199</text>
+<rect class="sedimentdb" x="120" y="163" width="458.2" height="11" rx="2"><title>sedimentdb reopen: 66.6 ms</title></rect>
+<text class="s" x="582.2" y="172">66.6</text>
+<rect class="sedimentdb-relaxed" x="120" y="176" width="458.0" height="11" rx="2"><title>sedimentdb-relaxed reopen: 66.3 ms</title></rect>
+<text class="s" x="582.0" y="185">66.3</text>
+<rect class="indexeddb" x="120" y="189" width="333.0" height="11" rx="2"><title>indexeddb reopen: 3.20 ms</title></rect>
+<text class="s" x="457.0" y="198">3.20</text>
+<rect class="dexie" x="120" y="202" width="356.3" height="11" rx="2"><title>dexie reopen: 5.63 ms</title></rect>
+<text class="s" x="480.3" y="211">5.63</text>
+<rect class="sqlite" x="120" y="215" width="442.6" height="11" rx="2"><title>sqlite reopen: 45.6 ms</title></rect>
+<text class="s" x="566.6" y="224">45.6</text>
+<rect class="pglite" x="120" y="228" width="503.9" height="11" rx="2"><title>pglite reopen: 202 ms</title></rect>
+<text class="s" x="627.9" y="237">202</text>
 <text class="t" x="110" y="303.5" text-anchor="end" font-weight="600">get</text>
 <rect class="sedimentdb" x="120" y="255" width="152.2" height="11" rx="2"><title>sedimentdb get: 0.04 ms</title></rect>
 <text class="s" x="276.2" y="264">0.04</text>
@@ -47,100 +47,100 @@
 <text class="s" x="285.4" y="290">0.05</text>
 <rect class="dexie" x="120" y="294" width="152.2" height="11" rx="2"><title>dexie get: 0.04 ms</title></rect>
 <text class="s" x="276.2" y="303">0.04</text>
-<rect class="sqlite" x="120" y="307" width="152.2" height="11" rx="2"><title>sqlite get: 0.04 ms</title></rect>
-<text class="s" x="276.2" y="316">0.04</text>
-<rect class="pglite" x="120" y="320" width="290.2" height="11" rx="2"><title>pglite get: 1.13 ms</title></rect>
-<text class="s" x="414.2" y="329">1.13</text>
+<rect class="sqlite" x="120" y="307" width="157.1" height="11" rx="2"><title>sqlite get: 0.04 ms</title></rect>
+<text class="s" x="281.1" y="316">0.04</text>
+<rect class="pglite" x="120" y="320" width="291.3" height="11" rx="2"><title>pglite get: 1.17 ms</title></rect>
+<text class="s" x="415.3" y="329">1.17</text>
 <rect class="memory" x="120" y="333" width="2.0" height="11" rx="2"><title>memory get: &lt;0.01 ms</title></rect>
 <text class="s" x="126.0" y="342">&lt;0.01</text>
 <text class="t" x="110" y="408.5" text-anchor="end" font-weight="600">page</text>
-<rect class="sedimentdb" x="120" y="360" width="222.5" height="11" rx="2"><title>sedimentdb page: 0.22 ms</title></rect>
-<text class="s" x="346.5" y="369">0.22</text>
-<rect class="sedimentdb-relaxed" x="120" y="373" width="223.5" height="11" rx="2"><title>sedimentdb-relaxed page: 0.22 ms</title></rect>
-<text class="s" x="347.5" y="382">0.22</text>
+<rect class="sedimentdb" x="120" y="360" width="226.1" height="11" rx="2"><title>sedimentdb page: 0.24 ms</title></rect>
+<text class="s" x="350.1" y="369">0.24</text>
+<rect class="sedimentdb-relaxed" x="120" y="373" width="223.5" height="11" rx="2"><title>sedimentdb-relaxed page: 0.23 ms</title></rect>
+<text class="s" x="347.5" y="382">0.23</text>
 <rect class="indexeddb" x="120" y="386" width="270.0" height="11" rx="2"><title>indexeddb page: 0.70 ms</title></rect>
 <text class="s" x="394.0" y="395">0.70</text>
-<rect class="dexie" x="120" y="399" width="267.2" height="11" rx="2"><title>dexie page: 0.65 ms</title></rect>
-<text class="s" x="391.2" y="408">0.65</text>
-<rect class="sqlite" x="120" y="412" width="223.5" height="11" rx="2"><title>sqlite page: 0.22 ms</title></rect>
-<text class="s" x="347.5" y="421">0.22</text>
-<rect class="pglite" x="120" y="425" width="296.0" height="11" rx="2"><title>pglite page: 1.30 ms</title></rect>
-<text class="s" x="420.0" y="434">1.30</text>
+<rect class="dexie" x="120" y="399" width="268.5" height="11" rx="2"><title>dexie page: 0.67 ms</title></rect>
+<text class="s" x="392.5" y="408">0.67</text>
+<rect class="sqlite" x="120" y="412" width="225.3" height="11" rx="2"><title>sqlite page: 0.23 ms</title></rect>
+<text class="s" x="349.3" y="421">0.23</text>
+<rect class="pglite" x="120" y="425" width="299.5" height="11" rx="2"><title>pglite page: 1.42 ms</title></rect>
+<text class="s" x="423.5" y="434">1.42</text>
 <rect class="memory" x="120" y="438" width="190.0" height="11" rx="2"><title>memory page: 0.10 ms</title></rect>
 <text class="s" x="314.0" y="447">0.10</text>
 <text class="t" x="110" y="513.5" text-anchor="end" font-weight="600">count</text>
-<rect class="sedimentdb" x="120" y="465" width="157.1" height="11" rx="2"><title>sedimentdb count: 0.04 ms</title></rect>
-<text class="s" x="281.1" y="474">0.04</text>
-<rect class="sedimentdb-relaxed" x="120" y="478" width="157.1" height="11" rx="2"><title>sedimentdb-relaxed count: 0.04 ms</title></rect>
-<text class="s" x="281.1" y="487">0.04</text>
-<rect class="indexeddb" x="120" y="491" width="349.2" height="11" rx="2"><title>indexeddb count: 4.74 ms</title></rect>
-<text class="s" x="473.2" y="500">4.74</text>
-<rect class="dexie" x="120" y="504" width="348.9" height="11" rx="2"><title>dexie count: 4.71 ms</title></rect>
-<text class="s" x="472.9" y="513">4.71</text>
-<rect class="sqlite" x="120" y="517" width="241.1" height="11" rx="2"><title>sqlite count: 0.34 ms</title></rect>
-<text class="s" x="365.1" y="526">0.34</text>
-<rect class="pglite" x="120" y="530" width="307.6" height="11" rx="2"><title>pglite count: 1.73 ms</title></rect>
-<text class="s" x="431.6" y="539">1.73</text>
-<rect class="memory" x="120" y="543" width="157.1" height="11" rx="2"><title>memory count: 0.05 ms</title></rect>
-<text class="s" x="281.1" y="552">0.05</text>
+<rect class="sedimentdb" x="120" y="465" width="152.2" height="11" rx="2"><title>sedimentdb count: 0.04 ms</title></rect>
+<text class="s" x="276.2" y="474">0.04</text>
+<rect class="sedimentdb-relaxed" x="120" y="478" width="152.2" height="11" rx="2"><title>sedimentdb-relaxed count: 0.04 ms</title></rect>
+<text class="s" x="276.2" y="487">0.04</text>
+<rect class="indexeddb" x="120" y="491" width="349.7" height="11" rx="2"><title>indexeddb count: 4.80 ms</title></rect>
+<text class="s" x="473.7" y="500">4.80</text>
+<rect class="dexie" x="120" y="504" width="349.7" height="11" rx="2"><title>dexie count: 4.80 ms</title></rect>
+<text class="s" x="473.7" y="513">4.80</text>
+<rect class="sqlite" x="120" y="517" width="242.8" height="11" rx="2"><title>sqlite count: 0.36 ms</title></rect>
+<text class="s" x="366.8" y="526">0.36</text>
+<rect class="pglite" x="120" y="530" width="309.4" height="11" rx="2"><title>pglite count: 1.80 ms</title></rect>
+<text class="s" x="433.4" y="539">1.80</text>
+<rect class="memory" x="120" y="543" width="161.4" height="11" rx="2"><title>memory count: 0.05 ms</title></rect>
+<text class="s" x="285.4" y="552">0.05</text>
 <text class="t" x="110" y="618.5" text-anchor="end" font-weight="600">groups</text>
 <rect class="sedimentdb" x="120" y="570" width="197.5" height="11" rx="2"><title>sedimentdb groups: 0.12 ms</title></rect>
 <text class="s" x="321.5" y="579">0.12</text>
 <rect class="sedimentdb-relaxed" x="120" y="583" width="195.8" height="11" rx="2"><title>sedimentdb-relaxed groups: 0.12 ms</title></rect>
 <text class="s" x="319.8" y="592">0.12</text>
-<rect class="indexeddb" x="120" y="596" width="333.1" height="11" rx="2"><title>indexeddb groups: 3.21 ms</title></rect>
-<text class="s" x="457.1" y="605">3.21</text>
-<rect class="dexie" x="120" y="609" width="334.2" height="11" rx="2"><title>dexie groups: 3.30 ms</title></rect>
-<text class="s" x="458.2" y="618">3.30</text>
-<rect class="sqlite" x="120" y="622" width="190.0" height="11" rx="2"><title>sqlite groups: 0.10 ms</title></rect>
-<text class="s" x="314.0" y="631">0.10</text>
-<rect class="pglite" x="120" y="635" width="300.3" height="11" rx="2"><title>pglite groups: 1.45 ms</title></rect>
-<text class="s" x="424.3" y="644">1.45</text>
-<rect class="memory" x="120" y="648" width="157.1" height="11" rx="2"><title>memory groups: 0.04 ms</title></rect>
-<text class="s" x="281.1" y="657">0.04</text>
+<rect class="indexeddb" x="120" y="596" width="334.1" height="11" rx="2"><title>indexeddb groups: 3.29 ms</title></rect>
+<text class="s" x="458.1" y="605">3.29</text>
+<rect class="dexie" x="120" y="609" width="333.9" height="11" rx="2"><title>dexie groups: 3.27 ms</title></rect>
+<text class="s" x="457.9" y="618">3.27</text>
+<rect class="sqlite" x="120" y="622" width="192.0" height="11" rx="2"><title>sqlite groups: 0.10 ms</title></rect>
+<text class="s" x="316.0" y="631">0.10</text>
+<rect class="pglite" x="120" y="635" width="302.9" height="11" rx="2"><title>pglite groups: 1.54 ms</title></rect>
+<text class="s" x="426.9" y="644">1.54</text>
+<rect class="memory" x="120" y="648" width="157.1" height="11" rx="2"><title>memory groups: 0.05 ms</title></rect>
+<text class="s" x="281.1" y="657">0.05</text>
 <text class="t" x="110" y="723.5" text-anchor="end" font-weight="600">search</text>
-<rect class="sedimentdb" x="120" y="675" width="161.4" height="11" rx="2"><title>sedimentdb search: 0.05 ms</title></rect>
-<text class="s" x="285.4" y="684">0.05</text>
-<rect class="sedimentdb-relaxed" x="120" y="688" width="161.4" height="11" rx="2"><title>sedimentdb-relaxed search: 0.05 ms</title></rect>
-<text class="s" x="285.4" y="697">0.05</text>
-<rect class="indexeddb" x="120" y="701" width="283.7" height="11" rx="2"><title>indexeddb search: 0.97 ms</title></rect>
-<text class="s" x="407.7" y="710">0.97</text>
-<rect class="dexie" x="120" y="714" width="285.4" height="11" rx="2"><title>dexie search: 1.01 ms</title></rect>
-<text class="s" x="409.4" y="723">1.01</text>
-<rect class="sqlite" x="120" y="727" width="221.6" height="11" rx="2"><title>sqlite search: 0.22 ms</title></rect>
-<text class="s" x="345.6" y="736">0.22</text>
-<rect class="pglite" x="120" y="740" width="350.3" height="11" rx="2"><title>pglite search: 4.87 ms</title></rect>
-<text class="s" x="474.3" y="749">4.87</text>
-<rect class="memory" x="120" y="753" width="352.8" height="11" rx="2"><title>memory search: 5.17 ms</title></rect>
-<text class="s" x="476.8" y="762">5.17</text>
+<rect class="sedimentdb" x="120" y="675" width="157.1" height="11" rx="2"><title>sedimentdb search: 0.05 ms</title></rect>
+<text class="s" x="281.1" y="684">0.05</text>
+<rect class="sedimentdb-relaxed" x="120" y="688" width="157.1" height="11" rx="2"><title>sedimentdb-relaxed search: 0.05 ms</title></rect>
+<text class="s" x="281.1" y="697">0.05</text>
+<rect class="indexeddb" x="120" y="701" width="286.0" height="11" rx="2"><title>indexeddb search: 1.02 ms</title></rect>
+<text class="s" x="410.0" y="710">1.02</text>
+<rect class="dexie" x="120" y="714" width="287.6" height="11" rx="2"><title>dexie search: 1.06 ms</title></rect>
+<text class="s" x="411.6" y="723">1.06</text>
+<rect class="sqlite" x="120" y="727" width="224.4" height="11" rx="2"><title>sqlite search: 0.23 ms</title></rect>
+<text class="s" x="348.4" y="736">0.23</text>
+<rect class="pglite" x="120" y="740" width="352.4" height="11" rx="2"><title>pglite search: 5.12 ms</title></rect>
+<text class="s" x="476.4" y="749">5.12</text>
+<rect class="memory" x="120" y="753" width="353.3" height="11" rx="2"><title>memory search: 5.23 ms</title></rect>
+<text class="s" x="477.3" y="762">5.23</text>
 <text class="t" x="110" y="828.5" text-anchor="end" font-weight="600">range</text>
 <rect class="sedimentdb" x="120" y="780" width="157.1" height="11" rx="2"><title>sedimentdb range: 0.04 ms</title></rect>
 <text class="s" x="281.1" y="789">0.04</text>
 <rect class="sedimentdb-relaxed" x="120" y="793" width="152.2" height="11" rx="2"><title>sedimentdb-relaxed range: 0.04 ms</title></rect>
 <text class="s" x="276.2" y="802">0.04</text>
-<rect class="indexeddb" x="120" y="806" width="282.2" height="11" rx="2"><title>indexeddb range: 0.94 ms</title></rect>
-<text class="s" x="406.2" y="815">0.94</text>
-<rect class="dexie" x="120" y="819" width="278.8" height="11" rx="2"><title>dexie range: 0.86 ms</title></rect>
-<text class="s" x="402.8" y="828">0.86</text>
+<rect class="indexeddb" x="120" y="806" width="283.1" height="11" rx="2"><title>indexeddb range: 0.95 ms</title></rect>
+<text class="s" x="407.1" y="815">0.95</text>
+<rect class="dexie" x="120" y="819" width="283.1" height="11" rx="2"><title>dexie range: 0.95 ms</title></rect>
+<text class="s" x="407.1" y="828">0.95</text>
 <rect class="sqlite" x="120" y="832" width="152.2" height="11" rx="2"><title>sqlite range: 0.04 ms</title></rect>
 <text class="s" x="276.2" y="841">0.04</text>
-<rect class="pglite" x="120" y="845" width="291.3" height="11" rx="2"><title>pglite range: 1.16 ms</title></rect>
-<text class="s" x="415.3" y="854">1.16</text>
+<rect class="pglite" x="120" y="845" width="293.5" height="11" rx="2"><title>pglite range: 1.23 ms</title></rect>
+<text class="s" x="417.5" y="854">1.23</text>
 <rect class="memory" x="120" y="858" width="206.7" height="11" rx="2"><title>memory range: 0.15 ms</title></rect>
 <text class="s" x="330.7" y="867">0.15</text>
 <text class="t" x="110" y="933.5" text-anchor="end" font-weight="600">update</text>
-<rect class="sedimentdb" x="120" y="885" width="218.6" height="11" rx="2"><title>sedimentdb update: 0.20 ms</title></rect>
-<text class="s" x="342.6" y="894">0.20</text>
+<rect class="sedimentdb" x="120" y="885" width="233.9" height="11" rx="2"><title>sedimentdb update: 0.29 ms</title></rect>
+<text class="s" x="357.9" y="894">0.29</text>
 <rect class="sedimentdb-relaxed" x="120" y="898" width="172.2" height="11" rx="2"><title>sedimentdb-relaxed update: 0.06 ms</title></rect>
 <text class="s" x="296.2" y="907">0.06</text>
 <rect class="indexeddb" x="120" y="911" width="214.3" height="11" rx="2"><title>indexeddb update: 0.18 ms</title></rect>
 <text class="s" x="338.3" y="920">0.18</text>
-<rect class="dexie" x="120" y="924" width="233.2" height="11" rx="2"><title>dexie update: 0.29 ms</title></rect>
-<text class="s" x="357.2" y="933">0.29</text>
-<rect class="sqlite" x="120" y="937" width="305.5" height="11" rx="2"><title>sqlite update: 1.65 ms</title></rect>
-<text class="s" x="429.5" y="946">1.65</text>
-<rect class="pglite" x="120" y="950" width="304.8" height="11" rx="2"><title>pglite update: 1.62 ms</title></rect>
-<text class="s" x="428.8" y="959">1.62</text>
+<rect class="dexie" x="120" y="924" width="235.3" height="11" rx="2"><title>dexie update: 0.30 ms</title></rect>
+<text class="s" x="359.3" y="933">0.30</text>
+<rect class="sqlite" x="120" y="937" width="343.0" height="11" rx="2"><title>sqlite update: 4.08 ms</title></rect>
+<text class="s" x="467.0" y="946">4.08</text>
+<rect class="pglite" x="120" y="950" width="304.5" height="11" rx="2"><title>pglite update: 1.60 ms</title></rect>
+<text class="s" x="428.5" y="959">1.60</text>
 <rect class="memory" x="120" y="963" width="2.0" height="11" rx="2"><title>memory update: &lt;0.01 ms</title></rect>
 <text class="s" x="126.0" y="972">&lt;0.01</text>
 <text class="s" x="405" y="1012" text-anchor="middle">milliseconds (log scale) · load = total for all documents</text>

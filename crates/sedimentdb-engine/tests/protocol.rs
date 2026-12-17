@@ -272,5 +272,39 @@ fn schema_changes_published_in_a_segment_survive_reopen() {
     assert!(again.publish());
     let want = catalog(&mut again);
     assert_eq!(want["indexes"].as_array().unwrap().len(), 1);
-    assert_eq!(catalog(&mut again.reopen()), want);
+    let mut third = again.reopen();
+    assert_eq!(catalog(&mut third), want);
+    // Delete and re-create one name inside one segment, then a change only the WAL holds.
+    let tags = r#"{"type":"create","name":"tags","schema":{"key":{"type":"u64"},"fields":{"name":{"type":"keyword","cardinality":"one"}},"source":{}}}"#;
+    change(&mut third, tags);
+    change(&mut third, r#"{"type":"delete","name":"tags"}"#);
+    change(&mut third, tags);
+    assert!(third.publish());
+    change(&mut third, r#"{"type":"create","name":"labels","schema":{"key":{"type":"u64"},"fields":{"name":{"type":"keyword","cardinality":"one"}},"source":{}}}"#);
+    let want = catalog(&mut third);
+    assert_eq!(want["indexes"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap()).collect::<Vec<_>>(), ["issues", "tags", "labels"]);
+    let mut fourth = third.reopen();
+    assert_eq!(catalog(&mut fourth), want);
+    assert_eq!(fourth.answers(), third.answers());
+}
+
+#[test]
+fn a_segment_that_passes_its_checksum_but_does_not_parse_stops_recovery() {
+    // Damage the checksum cannot see is a writer bug, not lost storage: recovery reports it instead of quietly opening an
+    // older manifest's state.
+    let mut db = Db::open();
+    seed(&mut db);
+    assert!(db.publish());
+    let name = format!("segment-{:016}.seg", db.manifest.segments[0].id);
+    {
+        let mut files = db.vfs.0.borrow_mut();
+        let f = files.get_mut(&db.dir[&name]).unwrap();
+        f[44] = 0xEE; // the first record's kind
+        let n = f.len() - 8;
+        let crc = sedimentdb_core::segment::crc32c(&f[..n]);
+        f[n..n + 4].copy_from_slice(&crc.to_le_bytes());
+    }
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| db.reopen()));
+    let err = result.err().and_then(|e| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+    assert!(err.contains("unknown record kind"), "{err}");
 }
