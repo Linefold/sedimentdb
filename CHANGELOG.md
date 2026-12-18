@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-18)
 
 - **Much faster queries.** Filters, counts, groups, ranges and pages now run on per-field indexes (postings, ordered
   value indexes, top-k with early exit, cursor resume) and BM25 corpus statistics are kept up to date as documents
@@ -28,7 +28,7 @@
 - examples/issue-tracker (100,000 issues, side-by-side IndexedDB latency) and docs/use-cases.md.
 - CI, benchmarks and releases run only when started by hand (`workflow_dispatch`).
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-16)
 
 First public release.
 

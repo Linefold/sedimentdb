@@ -1,6 +1,6 @@
 {
   "name": "sedimentdb",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A document database for the browser: a Rust/WebAssembly engine in a worker on OPFS, with queries, full-text search, aggregates and transactions.",
   "license": "MIT OR Apache-2.0",
   "type": "module",

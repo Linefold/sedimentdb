@@ -10,7 +10,7 @@ import { checkKey, documentJson, engineSchema, mutation, mutationPayload, source
 import { FRAME_OVERHEAD, MAX_FRAME, canonicalJson, frame, keyHex, utf8, type KeyType } from "./wire.ts";
 
 /** The package version; test/version.test.ts keeps it equal to package.json. */
-export const version = "0.1.0";
+export const version = "0.2.0";
 /** The on-disk format. A database written by another format version must be removed and rebuilt. */
 export const storageVersion = 1;
 const SOURCE_INLINE = 262_144, MAX_SOURCES = 268_435_456, SOURCE_CHUNK = 262_144, MAX_OPS = 100_000, TXN_OPS = 10_000, TXN_FRAME = 4 * 1024 * 1024, MAX_GET = 100_000;

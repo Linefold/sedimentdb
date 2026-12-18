@@ -4,7 +4,7 @@ members = ["crates/sedimentdb-core", "crates/sedimentdb-engine", "crates/sedimen
 
 [workspace.package]
 edition = "2024"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/Linefold/sedimentdb"
 rust-version = "1.85"
