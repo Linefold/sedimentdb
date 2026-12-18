@@ -1,5 +1,7 @@
 # sedimentdb
 
+<a href="https://www.producthunt.com/products/sedimentdb?embed=true&amp;utm_source=badge-featured&amp;utm_medium=badge&amp;utm_campaign=badge-sedimentdb" target="_blank" rel="noopener noreferrer"><img alt="sedimentdb - The browser database up to 1,000× faster than IndexedDB | Product Hunt" width="250" height="54" src="https://api.producthunt.com/widgets/embed-image/v1/featured.svg?post_id=1369719&amp;theme=light&amp;t=1797607546180"></a>
+
 A local database for the browser. Documents live in the [Origin Private File System][opfs], an engine written in Rust
 and compiled to WebAssembly runs them in a worker, and your app talks to it from the main thread with a small typed API:
 filters, sorting, cursor paging, full-text search with BM25 ranking, aggregates and transactions, all offline.
