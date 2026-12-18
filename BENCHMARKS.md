@@ -11,22 +11,22 @@ any difference.
 
 ## 10,000 documents
 
-Run 2026-12-16, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 GB.
+Run 2026-12-17, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 GB.
 
 ### Median time per operation (ms)
 
 | op | sedimentdb | sedimentdb-relaxed | indexeddb | dexie | sqlite | pglite | memory |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| load (total) | 246 | 222 | 873 | 883 | 325 | 261 | 2.34 |
-| reopen | 145 | 141 | 3.31 | 5.36 | 44.0 | 203 | n/a |
-| get | 0.04 | 0.04 | 0.05 | 0.04 | 0.04 | 1.21 | <0.01 |
-| page | 0.24 | 0.23 | 0.71 | 0.66 | 0.24 | 1.31 | 0.11 |
-| count | 0.04 | 0.04 | 5.14 | 5.13 | 0.36 | 1.70 | 0.05 |
-| groups | 0.11 | 0.10 | 3.41 | 3.35 | 0.10 | 1.48 | 0.04 |
-| search | 0.05 | 0.05 | 1.05 | 1.13 | 0.22 | 4.83 | 5.13 |
-| range | 0.05 | 0.04 | 0.92 | 0.98 | 0.03 | 1.28 | 0.14 |
-| update | 0.30 | 0.07 | 0.18 | 0.32 | 1.78 | 0.96 | <0.01 |
-| load (docs/s) | 40,718 | 45,111 | 11,458 | 11,321 | 30,812 | 38,387 | 4,264,393 |
+| load (total) | 240 | 226 | 907 | 932 | 350 | 261 | 2.40 |
+| reopen | 66.6 | 66.3 | 3.20 | 5.63 | 45.6 | 202 | n/a |
+| get | 0.04 | 0.04 | 0.05 | 0.04 | 0.04 | 1.17 | <0.01 |
+| page | 0.24 | 0.23 | 0.70 | 0.67 | 0.23 | 1.42 | 0.10 |
+| count | 0.04 | 0.04 | 4.80 | 4.80 | 0.36 | 1.80 | 0.05 |
+| groups | 0.12 | 0.12 | 3.29 | 3.27 | 0.10 | 1.54 | 0.05 |
+| search | 0.05 | 0.05 | 1.02 | 1.06 | 0.23 | 5.12 | 5.23 |
+| range | 0.04 | 0.04 | 0.95 | 0.95 | 0.04 | 1.23 | 0.15 |
+| update | 0.29 | 0.06 | 0.18 | 0.30 | 4.08 | 1.60 | <0.01 |
+| load (docs/s) | 41,619 | 44,163 | 11,023 | 10,734 | 28,558 | 38,291 | 4,175,365 |
 
 ![p50 per operation, 10,000 documents, log scale](bench/charts/p50-10000.svg)
 
@@ -34,103 +34,103 @@ Run 2026-12-16, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 G
 
 | op | sedimentdb | sedimentdb-relaxed | dexie | sqlite | pglite |
 |---|--:|--:|--:|--:|--:|
-| load (total) | 3.6× | 3.9× | 0.99× | 2.7× | 3.4× |
-| reopen | 0.023× | 0.023× | 0.62× | 0.075× | 0.016× |
-| get | 1.1× | 1.1× | 1.1× | 1.0× | 0.037× |
-| page | 3.0× | 3.0× | 1.1× | 3.0× | 0.54× |
-| count | 114× | 114× | 1.0× | 14× | 3.0× |
-| groups | 33× | 33× | 1.0× | 34× | 2.3× |
-| search | 23× | 21× | 0.93× | 4.9× | 0.22× |
-| range | 20× | 20× | 0.94× | 26× | 0.72× |
-| update | 0.62× | 2.8× | 0.59× | 0.10× | 0.19× |
+| load (total) | 3.8× | 4.0× | 0.97× | 2.6× | 3.5× |
+| reopen | 0.048× | 0.048× | 0.57× | 0.070× | 0.016× |
+| get | 1.2× | 1.2× | 1.2× | 1.1× | 0.043× |
+| page | 2.9× | 3.1× | 1.0× | 3.0× | 0.49× |
+| count | 120× | 120× | 1.0× | 13× | 2.7× |
+| groups | 27× | 29× | 1.0× | 31× | 2.1× |
+| search | 23× | 23× | 0.96× | 4.5× | 0.20× |
+| range | 21× | 24× | 1.0× | 24× | 0.78× |
+| update | 0.62× | 2.8× | 0.60× | 0.044× | 0.11× |
 
 <details><summary>p50 / p95 / mean (ms) and operations per second</summary>
 
 | engine | op | n | p50 | p95 | mean | ops/s |
 |---|---|--:|--:|--:|--:|--:|
-| sedimentdb | load | 1 | 246 total | batch of 1,000: 22.5 | | 40,718 docs/s |
-| sedimentdb | reopen | 5 | 145 | 147 | 144 | 7 |
-| sedimentdb | get | 500 | 0.04 | 0.06 | 0.04 | 22,640 |
-| sedimentdb | page | 50 | 0.24 | 0.33 | 0.25 | 3,986 |
-| sedimentdb | count | 50 | 0.04 | 0.06 | 0.05 | 21,053 |
-| sedimentdb | groups | 50 | 0.11 | 0.17 | 0.12 | 8,591 |
-| sedimentdb | search | 50 | 0.05 | 0.08 | 0.05 | 18,349 |
-| sedimentdb | range | 50 | 0.05 | 0.12 | 0.05 | 18,832 |
-| sedimentdb | update | 200 | 0.30 | 0.98 | 0.43 | 2,322 |
-| sedimentdb-relaxed | load | 1 | 222 total | batch of 1,000: 20.8 | | 45,111 docs/s |
-| sedimentdb-relaxed | reopen | 5 | 141 | 147 | 142 | 7 |
-| sedimentdb-relaxed | get | 500 | 0.04 | 0.06 | 0.04 | 23,821 |
-| sedimentdb-relaxed | page | 50 | 0.23 | 0.33 | 0.24 | 4,122 |
-| sedimentdb-relaxed | count | 50 | 0.04 | 0.07 | 0.05 | 21,322 |
-| sedimentdb-relaxed | groups | 50 | 0.10 | 0.16 | 0.11 | 8,795 |
-| sedimentdb-relaxed | search | 50 | 0.05 | 0.10 | 0.06 | 17,331 |
-| sedimentdb-relaxed | range | 50 | 0.04 | 0.13 | 0.05 | 19,724 |
-| sedimentdb-relaxed | update | 200 | 0.07 | 0.10 | 0.07 | 14,488 |
-| indexeddb | load | 1 | 873 total | batch of 1,000: 86.6 | | 11,458 docs/s |
-| indexeddb | reopen | 5 | 3.31 | 3.74 | 3.40 | 294 |
-| indexeddb | get | 500 | 0.05 | 0.06 | 0.05 | 21,911 |
-| indexeddb | page | 50 | 0.71 | 0.82 | 0.70 | 1,429 |
-| indexeddb | count | 50 | 5.14 | 9.43 | 5.79 | 173 |
-| indexeddb | groups | 50 | 3.41 | 8.47 | 4.15 | 241 |
-| indexeddb | search | 50 | 1.05 | 2.14 | 1.17 | 857 |
-| indexeddb | range | 50 | 0.92 | 1.54 | 0.93 | 1,072 |
-| indexeddb | update | 200 | 0.18 | 0.22 | 0.19 | 5,270 |
-| dexie | load | 1 | 883 total | batch of 1,000: 90.2 | | 11,321 docs/s |
-| dexie | reopen | 5 | 5.36 | 6.33 | 5.56 | 180 |
-| dexie | get | 500 | 0.04 | 0.07 | 0.06 | 15,838 |
-| dexie | page | 50 | 0.66 | 0.81 | 0.66 | 1,514 |
-| dexie | count | 50 | 5.13 | 9.25 | 5.69 | 176 |
-| dexie | groups | 50 | 3.35 | 8.46 | 4.09 | 245 |
-| dexie | search | 50 | 1.13 | 2.07 | 1.28 | 780 |
-| dexie | range | 50 | 0.98 | 1.68 | 1.00 | 998 |
-| dexie | update | 200 | 0.32 | 0.38 | 0.33 | 3,028 |
-| sqlite | load | 1 | 325 total | batch of 1,000: 31.1 | | 30,812 docs/s |
-| sqlite | reopen | 5 | 44.0 | 46.0 | 44.3 | 23 |
-| sqlite | get | 500 | 0.04 | 0.07 | 0.05 | 21,079 |
-| sqlite | page | 50 | 0.24 | 0.44 | 0.26 | 3,854 |
-| sqlite | count | 50 | 0.36 | 0.39 | 0.35 | 2,840 |
-| sqlite | groups | 50 | 0.10 | 0.20 | 0.12 | 8,540 |
-| sqlite | search | 50 | 0.22 | 0.38 | 0.24 | 4,248 |
-| sqlite | range | 50 | 0.03 | 0.05 | 0.03 | 29,070 |
-| sqlite | update | 200 | 1.78 | 6.42 | 3.12 | 321 |
-| pglite | load | 1 | 261 total | batch of 1,000: 24.4 | | 38,387 docs/s |
-| pglite | reopen | 5 | 203 | 214 | 205 | 5 |
-| pglite | get | 500 | 1.21 | 1.40 | 1.23 | 810 |
-| pglite | page | 50 | 1.31 | 1.56 | 1.30 | 768 |
-| pglite | count | 50 | 1.70 | 1.82 | 1.71 | 584 |
-| pglite | groups | 50 | 1.48 | 1.89 | 1.53 | 653 |
-| pglite | search | 50 | 4.83 | 5.22 | 4.87 | 205 |
-| pglite | range | 50 | 1.28 | 1.38 | 1.28 | 782 |
-| pglite | update | 200 | 0.96 | 1.13 | 0.99 | 1,009 |
-| memory | load | 1 | 2.34 total | batch of 1,000: 0.22 | | 4,264,393 docs/s |
-| memory | get | 500 | <0.01 | <0.01 | <0.01 | 1,010,101 |
-| memory | page | 50 | 0.11 | 0.24 | 0.13 | 7,981 |
-| memory | count | 50 | 0.05 | 0.09 | 0.05 | 19,084 |
-| memory | groups | 50 | 0.04 | 0.11 | 0.05 | 20,576 |
-| memory | search | 50 | 5.13 | 5.40 | 5.15 | 194 |
-| memory | range | 50 | 0.14 | 0.17 | 0.14 | 6,940 |
-| memory | update | 200 | <0.01 | <0.01 | <0.01 | 1,904,757 |
+| sedimentdb | load | 1 | 240 total | batch of 1,000: 22.5 | | 41,619 docs/s |
+| sedimentdb | reopen | 5 | 66.6 | 68.0 | 66.7 | 15 |
+| sedimentdb | get | 500 | 0.04 | 0.06 | 0.04 | 22,899 |
+| sedimentdb | page | 50 | 0.24 | 0.28 | 0.24 | 4,237 |
+| sedimentdb | count | 50 | 0.04 | 0.05 | 0.04 | 23,585 |
+| sedimentdb | groups | 50 | 0.12 | 0.23 | 0.14 | 7,246 |
+| sedimentdb | search | 50 | 0.05 | 0.13 | 0.05 | 18,315 |
+| sedimentdb | range | 50 | 0.04 | 0.06 | 0.05 | 22,075 |
+| sedimentdb | update | 200 | 0.29 | 1.38 | 0.47 | 2,143 |
+| sedimentdb-relaxed | load | 1 | 226 total | batch of 1,000: 21.3 | | 44,163 docs/s |
+| sedimentdb-relaxed | reopen | 5 | 66.3 | 68.0 | 66.7 | 15 |
+| sedimentdb-relaxed | get | 500 | 0.04 | 0.06 | 0.04 | 23,031 |
+| sedimentdb-relaxed | page | 50 | 0.23 | 0.30 | 0.23 | 4,284 |
+| sedimentdb-relaxed | count | 50 | 0.04 | 0.05 | 0.04 | 23,310 |
+| sedimentdb-relaxed | groups | 50 | 0.12 | 0.22 | 0.13 | 7,610 |
+| sedimentdb-relaxed | search | 50 | 0.05 | 0.15 | 0.05 | 18,519 |
+| sedimentdb-relaxed | range | 50 | 0.04 | 0.05 | 0.05 | 22,124 |
+| sedimentdb-relaxed | update | 200 | 0.06 | 0.11 | 0.07 | 13,755 |
+| indexeddb | load | 1 | 907 total | batch of 1,000: 94.3 | | 11,023 docs/s |
+| indexeddb | reopen | 5 | 3.20 | 3.65 | 3.29 | 304 |
+| indexeddb | get | 500 | 0.05 | 0.06 | 0.05 | 20,929 |
+| indexeddb | page | 50 | 0.70 | 0.84 | 0.70 | 1,428 |
+| indexeddb | count | 50 | 4.80 | 8.91 | 5.42 | 185 |
+| indexeddb | groups | 50 | 3.29 | 8.24 | 4.06 | 246 |
+| indexeddb | search | 50 | 1.02 | 1.91 | 1.16 | 863 |
+| indexeddb | range | 50 | 0.95 | 1.63 | 0.94 | 1,063 |
+| indexeddb | update | 200 | 0.18 | 0.21 | 0.19 | 5,174 |
+| dexie | load | 1 | 932 total | batch of 1,000: 96.4 | | 10,734 docs/s |
+| dexie | reopen | 5 | 5.63 | 6.65 | 5.93 | 169 |
+| dexie | get | 500 | 0.04 | 0.06 | 0.06 | 16,483 |
+| dexie | page | 50 | 0.67 | 0.80 | 0.67 | 1,497 |
+| dexie | count | 50 | 4.80 | 8.93 | 5.38 | 186 |
+| dexie | groups | 50 | 3.27 | 8.05 | 4.01 | 250 |
+| dexie | search | 50 | 1.06 | 1.92 | 1.20 | 836 |
+| dexie | range | 50 | 0.95 | 1.64 | 0.95 | 1,047 |
+| dexie | update | 200 | 0.30 | 0.36 | 0.33 | 3,064 |
+| sqlite | load | 1 | 350 total | batch of 1,000: 33.5 | | 28,558 docs/s |
+| sqlite | reopen | 5 | 45.6 | 46.2 | 45.4 | 22 |
+| sqlite | get | 500 | 0.04 | 0.07 | 0.05 | 21,542 |
+| sqlite | page | 50 | 0.23 | 0.46 | 0.26 | 3,848 |
+| sqlite | count | 50 | 0.36 | 0.39 | 0.36 | 2,773 |
+| sqlite | groups | 50 | 0.10 | 0.21 | 0.12 | 8,224 |
+| sqlite | search | 50 | 0.23 | 0.47 | 0.26 | 3,810 |
+| sqlite | range | 50 | 0.04 | 0.05 | 0.04 | 25,840 |
+| sqlite | update | 200 | 4.08 | 8.72 | 4.19 | 238 |
+| pglite | load | 1 | 261 total | batch of 1,000: 24.4 | | 38,291 docs/s |
+| pglite | reopen | 5 | 202 | 207 | 203 | 5 |
+| pglite | get | 500 | 1.17 | 1.36 | 1.20 | 830 |
+| pglite | page | 50 | 1.42 | 2.06 | 1.42 | 705 |
+| pglite | count | 50 | 1.80 | 1.98 | 1.82 | 548 |
+| pglite | groups | 50 | 1.54 | 2.00 | 1.60 | 624 |
+| pglite | search | 50 | 5.12 | 5.29 | 5.10 | 196 |
+| pglite | range | 50 | 1.23 | 1.31 | 1.23 | 815 |
+| pglite | update | 200 | 1.60 | 1.73 | 1.62 | 618 |
+| memory | load | 1 | 2.40 total | batch of 1,000: 0.23 | | 4,175,365 docs/s |
+| memory | get | 500 | <0.01 | <0.01 | <0.01 | 1,111,111 |
+| memory | page | 50 | 0.10 | 0.25 | 0.12 | 8,333 |
+| memory | count | 50 | 0.05 | 0.10 | 0.05 | 18,450 |
+| memory | groups | 50 | 0.05 | 0.10 | 0.05 | 20,161 |
+| memory | search | 50 | 5.23 | 5.29 | 5.24 | 191 |
+| memory | range | 50 | 0.15 | 0.17 | 0.15 | 6,698 |
+| memory | update | 200 | <0.01 | <0.01 | <0.01 | 2,000,000 |
 
 </details>
 
 ## 100,000 documents
 
-Run 2026-12-16, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 GB.
+Run 2026-12-17, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 GB.
 
 ### Median time per operation (ms)
 
 | op | sedimentdb | sedimentdb-relaxed | indexeddb | dexie | sqlite | pglite | memory |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| load (total) | 5,015 | 4,989 | 14,262 | 15,286 | 6,461 | 2,683 | 23.2 |
-| reopen | 492 | 493 | 4.16 | 6.31 | 52.2 | 222 | n/a |
-| get | 0.04 | 0.04 | 0.04 | 0.04 | 0.05 | 1.18 | <0.01 |
-| page | 0.43 | 0.44 | 1.05 | 0.90 | 6.39 | 3.35 | 1.51 |
-| count | 0.09 | 0.10 | 89.2 | 86.2 | 16.0 | 7.70 | 1.31 |
-| groups | 0.58 | 0.57 | 62.0 | 61.9 | 0.75 | 6.14 | 0.41 |
-| search | 0.12 | 0.13 | 18.2 | 18.0 | 0.58 | 6.09 | 60.4 |
-| range | 0.12 | 0.12 | 19.0 | 19.1 | 0.13 | 2.52 | 2.31 |
-| update | 0.24 | 0.07 | 0.26 | 0.39 | 1.77 | 1.18 | <0.01 |
-| load (docs/s) | 19,939 | 20,046 | 7,012 | 6,542 | 15,478 | 37,275 | 4,309,416 |
+| load (total) | 5,027 | 4,708 | 14,920 | 15,137 | 7,694 | 2,705 | 24.1 |
+| reopen | 421 | 379 | 3.16 | 5.91 | 50.9 | 219 | n/a |
+| get | 0.04 | 0.04 | 0.04 | 0.04 | 0.05 | 1.16 | <0.01 |
+| page | 0.43 | 0.42 | 0.93 | 0.94 | 6.20 | 3.21 | 1.45 |
+| count | 0.09 | 0.09 | 87.6 | 87.5 | 15.0 | 7.63 | 1.36 |
+| groups | 0.55 | 0.54 | 61.5 | 63.3 | 0.68 | 5.64 | 0.41 |
+| search | 0.13 | 0.12 | 17.8 | 19.0 | 0.55 | 6.09 | 60.8 |
+| range | 0.11 | 0.10 | 18.4 | 20.3 | 0.12 | 2.42 | 2.05 |
+| update | 0.31 | 0.07 | 0.20 | 0.32 | 1.68 | 1.27 | <0.01 |
+| load (docs/s) | 19,894 | 21,239 | 6,702 | 6,606 | 12,996 | 36,966 | 4,148,517 |
 
 ![p50 per operation, 100,000 documents, log scale](bench/charts/p50-100000.svg)
 
@@ -138,82 +138,82 @@ Run 2026-12-16, Chromium 160.0.8195.19 (headless), Apple M3 Pro (12 cores), 36 G
 
 | op | sedimentdb | sedimentdb-relaxed | dexie | sqlite | pglite |
 |---|--:|--:|--:|--:|--:|
-| load (total) | 2.8× | 2.9× | 0.93× | 2.2× | 5.3× |
-| reopen | 0.0085× | 0.0084× | 0.66× | 0.080× | 0.019× |
+| load (total) | 3.0× | 3.2× | 0.99× | 1.9× | 5.5× |
+| reopen | 0.0075× | 0.0083× | 0.53× | 0.062× | 0.014× |
 | get | 1.0× | 1.0× | 1.0× | 0.89× | 0.034× |
-| page | 2.4× | 2.4× | 1.2× | 0.16× | 0.31× |
-| count | 991× | 939× | 1.0× | 5.6× | 12× |
-| groups | 107× | 109× | 1.0× | 83× | 10× |
-| search | 152× | 146× | 1.0× | 32× | 3.0× |
-| range | 165× | 165× | 0.99× | 146× | 7.5× |
-| update | 1.1× | 3.7× | 0.67× | 0.15× | 0.22× |
+| page | 2.2× | 2.3× | 1.0× | 0.15× | 0.29× |
+| count | 1031× | 973× | 1.0× | 5.8× | 11× |
+| groups | 112× | 114× | 0.97× | 90× | 11× |
+| search | 142× | 155× | 0.94× | 32× | 2.9× |
+| range | 167× | 193× | 0.91× | 153× | 7.6× |
+| update | 0.65× | 3.1× | 0.63× | 0.12× | 0.16× |
 
 <details><summary>p50 / p95 / mean (ms) and operations per second</summary>
 
 | engine | op | n | p50 | p95 | mean | ops/s |
 |---|---|--:|--:|--:|--:|--:|
-| sedimentdb | load | 1 | 5,015 total | batch of 1,000: 22.5 | | 19,939 docs/s |
-| sedimentdb | reopen | 5 | 492 | 495 | 485 | 2 |
-| sedimentdb | get | 500 | 0.04 | 0.06 | 0.05 | 22,114 |
-| sedimentdb | page | 50 | 0.43 | 0.58 | 0.45 | 2,233 |
-| sedimentdb | count | 50 | 0.09 | 0.11 | 0.09 | 11,173 |
-| sedimentdb | groups | 50 | 0.58 | 1.27 | 0.68 | 1,466 |
-| sedimentdb | search | 50 | 0.12 | 0.28 | 0.16 | 6,325 |
-| sedimentdb | range | 50 | 0.12 | 0.18 | 0.12 | 8,658 |
-| sedimentdb | update | 200 | 0.24 | 0.29 | 0.25 | 4,026 |
-| sedimentdb-relaxed | load | 1 | 4,989 total | batch of 1,000: 22.3 | | 20,046 docs/s |
-| sedimentdb-relaxed | reopen | 5 | 493 | 507 | 487 | 2 |
-| sedimentdb-relaxed | get | 500 | 0.04 | 0.06 | 0.04 | 23,063 |
-| sedimentdb-relaxed | page | 50 | 0.44 | 0.54 | 0.45 | 2,208 |
-| sedimentdb-relaxed | count | 50 | 0.10 | 0.11 | 0.10 | 10,482 |
-| sedimentdb-relaxed | groups | 50 | 0.57 | 1.22 | 0.67 | 1,486 |
-| sedimentdb-relaxed | search | 50 | 0.13 | 0.19 | 0.14 | 7,168 |
-| sedimentdb-relaxed | range | 50 | 0.12 | 0.18 | 0.12 | 8,354 |
-| sedimentdb-relaxed | update | 200 | 0.07 | 0.11 | 0.08 | 12,270 |
-| indexeddb | load | 1 | 14,262 total | batch of 1,000: 143 | | 7,012 docs/s |
-| indexeddb | reopen | 5 | 4.16 | 6.36 | 4.57 | 219 |
-| indexeddb | get | 500 | 0.04 | 0.06 | 0.04 | 22,931 |
-| indexeddb | page | 50 | 1.05 | 1.41 | 1.02 | 976 |
-| indexeddb | count | 50 | 89.2 | 146 | 96.8 | 10 |
-| indexeddb | groups | 50 | 62.0 | 149 | 72.7 | 14 |
-| indexeddb | search | 50 | 18.2 | 34.4 | 21.2 | 47 |
-| indexeddb | range | 50 | 19.0 | 32.2 | 18.3 | 55 |
-| indexeddb | update | 200 | 0.26 | 0.41 | 0.28 | 3,581 |
-| dexie | load | 1 | 15,286 total | batch of 1,000: 152 | | 6,542 docs/s |
-| dexie | reopen | 5 | 6.31 | 10.3 | 7.04 | 142 |
-| dexie | get | 500 | 0.04 | 0.07 | 0.05 | 20,991 |
-| dexie | page | 50 | 0.90 | 1.17 | 0.87 | 1,148 |
-| dexie | count | 50 | 86.2 | 147 | 95.9 | 10 |
-| dexie | groups | 50 | 61.9 | 143 | 72.8 | 14 |
-| dexie | search | 50 | 18.0 | 36.0 | 21.0 | 48 |
-| dexie | range | 50 | 19.1 | 32.8 | 18.5 | 54 |
-| dexie | update | 200 | 0.39 | 0.60 | 0.42 | 2,392 |
-| sqlite | load | 1 | 6,461 total | batch of 1,000: 63.6 | | 15,478 docs/s |
-| sqlite | reopen | 5 | 52.2 | 56.4 | 52.9 | 19 |
-| sqlite | get | 500 | 0.05 | 0.08 | 0.05 | 19,885 |
-| sqlite | page | 50 | 6.39 | 14.4 | 6.93 | 144 |
-| sqlite | count | 50 | 16.0 | 18.2 | 16.1 | 62 |
-| sqlite | groups | 50 | 0.75 | 1.70 | 0.87 | 1,144 |
-| sqlite | search | 50 | 0.58 | 0.86 | 0.63 | 1,592 |
-| sqlite | range | 50 | 0.13 | 0.22 | 0.13 | 7,675 |
-| sqlite | update | 200 | 1.77 | 7.45 | 3.22 | 310 |
-| pglite | load | 1 | 2,683 total | batch of 1,000: 24.2 | | 37,275 docs/s |
-| pglite | reopen | 5 | 222 | 282 | 237 | 4 |
-| pglite | get | 500 | 1.18 | 1.34 | 1.19 | 844 |
-| pglite | page | 50 | 3.35 | 7.43 | 3.82 | 261 |
-| pglite | count | 50 | 7.70 | 8.88 | 7.82 | 128 |
-| pglite | groups | 50 | 6.14 | 12.2 | 7.11 | 141 |
-| pglite | search | 50 | 6.09 | 6.33 | 6.11 | 164 |
-| pglite | range | 50 | 2.52 | 3.49 | 2.51 | 399 |
-| pglite | update | 200 | 1.18 | 1.84 | 1.34 | 748 |
-| memory | load | 1 | 23.2 total | batch of 1,000: 0.21 | | 4,309,416 docs/s |
-| memory | get | 500 | <0.01 | <0.01 | <0.01 | 684,931 |
-| memory | page | 50 | 1.51 | 3.53 | 1.70 | 588 |
-| memory | count | 50 | 1.31 | 1.83 | 1.26 | 795 |
-| memory | groups | 50 | 0.41 | 0.73 | 0.46 | 2,158 |
-| memory | search | 50 | 60.4 | 61.5 | 60.4 | 17 |
-| memory | range | 50 | 2.31 | 2.74 | 2.39 | 418 |
-| memory | update | 200 | <0.01 | <0.01 | <0.01 | 1,052,633 |
+| sedimentdb | load | 1 | 5,027 total | batch of 1,000: 22.9 | | 19,894 docs/s |
+| sedimentdb | reopen | 5 | 421 | 427 | 414 | 2 |
+| sedimentdb | get | 500 | 0.04 | 0.05 | 0.04 | 24,691 |
+| sedimentdb | page | 50 | 0.43 | 0.56 | 0.45 | 2,222 |
+| sedimentdb | count | 50 | 0.09 | 0.11 | 0.11 | 9,025 |
+| sedimentdb | groups | 50 | 0.55 | 1.20 | 0.65 | 1,532 |
+| sedimentdb | search | 50 | 0.13 | 0.19 | 0.14 | 7,358 |
+| sedimentdb | range | 50 | 0.11 | 0.15 | 0.11 | 9,506 |
+| sedimentdb | update | 200 | 0.31 | 1.10 | 0.42 | 2,394 |
+| sedimentdb-relaxed | load | 1 | 4,708 total | batch of 1,000: 21.0 | | 21,239 docs/s |
+| sedimentdb-relaxed | reopen | 5 | 379 | 404 | 384 | 3 |
+| sedimentdb-relaxed | get | 500 | 0.04 | 0.05 | 0.04 | 23,975 |
+| sedimentdb-relaxed | page | 50 | 0.42 | 0.58 | 0.43 | 2,312 |
+| sedimentdb-relaxed | count | 50 | 0.09 | 0.12 | 0.09 | 10,650 |
+| sedimentdb-relaxed | groups | 50 | 0.54 | 1.20 | 0.64 | 1,553 |
+| sedimentdb-relaxed | search | 50 | 0.12 | 0.16 | 0.13 | 7,800 |
+| sedimentdb-relaxed | range | 50 | 0.10 | 0.14 | 0.10 | 9,872 |
+| sedimentdb-relaxed | update | 200 | 0.07 | 0.10 | 0.07 | 13,722 |
+| indexeddb | load | 1 | 14,920 total | batch of 1,000: 143 | | 6,702 docs/s |
+| indexeddb | reopen | 5 | 3.16 | 5.96 | 3.77 | 266 |
+| indexeddb | get | 500 | 0.04 | 0.05 | 0.04 | 25,240 |
+| indexeddb | page | 50 | 0.93 | 1.17 | 0.89 | 1,127 |
+| indexeddb | count | 50 | 87.6 | 142 | 94.3 | 11 |
+| indexeddb | groups | 50 | 61.5 | 141 | 70.8 | 14 |
+| indexeddb | search | 50 | 17.8 | 33.5 | 20.1 | 50 |
+| indexeddb | range | 50 | 18.4 | 30.5 | 17.5 | 57 |
+| indexeddb | update | 200 | 0.20 | 0.29 | 0.22 | 4,621 |
+| dexie | load | 1 | 15,137 total | batch of 1,000: 144 | | 6,606 docs/s |
+| dexie | reopen | 5 | 5.91 | 10.6 | 6.81 | 147 |
+| dexie | get | 500 | 0.04 | 0.07 | 0.05 | 21,254 |
+| dexie | page | 50 | 0.94 | 1.25 | 0.96 | 1,044 |
+| dexie | count | 50 | 87.5 | 143 | 95.4 | 10 |
+| dexie | groups | 50 | 63.3 | 151 | 75.9 | 13 |
+| dexie | search | 50 | 19.0 | 36.7 | 22.1 | 45 |
+| dexie | range | 50 | 20.3 | 33.5 | 19.5 | 51 |
+| dexie | update | 200 | 0.32 | 0.49 | 0.38 | 2,623 |
+| sqlite | load | 1 | 7,694 total | batch of 1,000: 75.5 | | 12,996 docs/s |
+| sqlite | reopen | 5 | 50.9 | 51.9 | 51.0 | 20 |
+| sqlite | get | 500 | 0.05 | 0.08 | 0.05 | 20,117 |
+| sqlite | page | 50 | 6.20 | 14.4 | 6.72 | 149 |
+| sqlite | count | 50 | 15.0 | 18.3 | 15.4 | 65 |
+| sqlite | groups | 50 | 0.68 | 1.55 | 0.79 | 1,258 |
+| sqlite | search | 50 | 0.55 | 0.86 | 0.61 | 1,632 |
+| sqlite | range | 50 | 0.12 | 0.20 | 0.12 | 8,361 |
+| sqlite | update | 200 | 1.68 | 7.03 | 2.85 | 351 |
+| pglite | load | 1 | 2,705 total | batch of 1,000: 24.6 | | 36,966 docs/s |
+| pglite | reopen | 5 | 219 | 266 | 234 | 4 |
+| pglite | get | 500 | 1.16 | 1.31 | 1.18 | 846 |
+| pglite | page | 50 | 3.21 | 6.54 | 3.56 | 281 |
+| pglite | count | 50 | 7.63 | 8.66 | 7.70 | 130 |
+| pglite | groups | 50 | 5.64 | 11.4 | 6.57 | 152 |
+| pglite | search | 50 | 6.09 | 6.72 | 6.13 | 163 |
+| pglite | range | 50 | 2.42 | 3.27 | 2.38 | 421 |
+| pglite | update | 200 | 1.27 | 1.66 | 1.33 | 751 |
+| memory | load | 1 | 24.1 total | batch of 1,000: 0.22 | | 4,148,517 docs/s |
+| memory | get | 500 | <0.01 | <0.01 | <0.01 | 813,008 |
+| memory | page | 50 | 1.45 | 3.43 | 1.63 | 614 |
+| memory | count | 50 | 1.36 | 1.95 | 1.30 | 770 |
+| memory | groups | 50 | 0.41 | 0.73 | 0.46 | 2,166 |
+| memory | search | 50 | 60.8 | 61.4 | 60.8 | 16 |
+| memory | range | 50 | 2.05 | 2.56 | 2.17 | 462 |
+| memory | update | 200 | <0.01 | <0.01 | <0.01 | 1,176,471 |
 
 </details>
 
@@ -286,13 +286,13 @@ Timestamps are stored as ISO 8601 text everywhere (they sort correctly as text),
 
 | | |
 |---|---|
-| run (10,000) | 2026-12-16T11:21:41.621Z |
-| run (100,000) | 2026-12-16T11:23:53.129Z |
+| run (10,000) | 2026-12-17T22:36:43.268Z |
+| run (100,000) | 2026-12-17T22:38:54.123Z |
 | machine | Apple M3 Pro (12 cores), 36 GB |
 | OS | Darwin 24.1.0 arm64 |
 | browser | Chromium 160.0.8195.19 (Playwright 1.66.0, headless) |
 | Node.js | v24.14.0 |
-| sedimentdb | 0.1.0 (commit e9efd64+dirty) |
+| sedimentdb | 0.1.0 (commit 06dcc7b+dirty) |
 | Dexie | 4.4.7 |
 | @sqlite.org/sqlite-wasm | 3.55.0-build1 |
 | @electric-sql/pglite | 0.6.3 |

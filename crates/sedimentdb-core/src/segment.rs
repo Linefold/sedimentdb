@@ -142,7 +142,8 @@ impl Layer {
 pub struct Header { pub id: u64, pub min_commit_seq: u64, pub max_commit_seq: u64, pub allocated_versions: u64 }
 
 /// A decoded segment: the header and its records (documents still as JSON; the caller rebuilds them against its indexes).
-/// Documents borrow from the file's bytes.
+/// Documents, index names and keys of upserts and removals borrow from the file's bytes (opening a database parses
+/// every record once; owned copies are made only where something keeps them).
 pub struct Decoded<'a> {
     pub header: Header,
     pub records: Vec<Record<'a>>,
@@ -150,8 +151,8 @@ pub struct Decoded<'a> {
 pub enum Record<'a> {
     Create(Vec<u8>), Delete(String), Clear(String), Unstated(String, String),
     /// `extracted`: format 2's indexing data (`extract` reads it against the segment's tables).
-    Upsert { index: String, key: Key, version: u64, json: &'a [u8], streamed: bool, extracted: Option<&'a [u8]> },
-    Remove { index: String, key: Key }, Source(u64), Retained { index: String, field: usize, value: String, count: u64 },
+    Upsert { index: &'a str, key: &'a [u8], version: u64, json: &'a [u8], streamed: bool, extracted: Option<&'a [u8]> },
+    Remove { index: &'a str, key: &'a [u8] }, Source(u64), Retained { index: String, field: usize, value: String, count: u64 },
     Table { index: String, field: usize, words: bool, entries: Vec<String> },
 }
 
@@ -353,15 +354,15 @@ pub fn parse(b: &[u8]) -> Result<Decoded<'_>> {
             1 => Record::Create(c.bytes32()?.to_vec()),
             2 => Record::Delete(c.string16()?.to_string()),
             3 => Record::Clear(c.string16()?.to_string()),
-            k @ (4 | 7) => Record::Upsert { index: c.string16()?.to_string(), key: c.bytes32()?.to_vec(), version: c.u64()?, json: c.bytes32()?, streamed: k == 7, extracted: None },
-            10 => Record::Upsert { index: c.string16()?.to_string(), key: c.bytes32()?.to_vec(), version: c.u64()?, streamed: c.u8()? == 1, json: c.bytes32()?, extracted: Some(c.bytes32()?) },
+            k @ (4 | 7) => Record::Upsert { index: c.string16()?, key: c.bytes32()?, version: c.u64()?, json: c.bytes32()?, streamed: k == 7, extracted: None },
+            10 => Record::Upsert { index: c.string16()?, key: c.bytes32()?, version: c.u64()?, streamed: c.u8()? == 1, json: c.bytes32()?, extracted: Some(c.bytes32()?) },
             11 => {
                 let (index, field, words) = (c.string16()?.to_string(), c.u32()? as usize, c.u8()? == 1);
                 let n = c.u32()? as usize;
                 let entries = (0..c.counted(n, 4)?).map(|_| c.string32().map(str::to_string)).collect::<Result<Vec<_>>>()?;
                 Record::Table { index, field, words, entries }
             }
-            5 => Record::Remove { index: c.string16()?.to_string(), key: c.bytes32()?.to_vec() },
+            5 => Record::Remove { index: c.string16()?, key: c.bytes32()? },
             6 => Record::Unstated(c.string16()?.to_string(), c.string16()?.to_string()),
             8 => Record::Source(c.u64()?),
             9 => Record::Retained { index: c.string16()?.to_string(), field: c.u32()? as usize, value: c.string32()?.to_string(), count: c.u64()? },

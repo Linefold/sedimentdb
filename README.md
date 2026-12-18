@@ -56,11 +56,11 @@ Medians at 100,000 issue-tracker documents in Chromium 160 (Apple M3 Pro), from 
 
 | operation | sedimentdb | IndexedDB | SQLite | vs IndexedDB | vs SQLite |
 |---|--:|--:|--:|--:|--:|
-| filtered count | **0.09 ms** | 89 ms | 16 ms | **991×** | 178× |
-| date-range count | **0.115 ms** | 19 ms | 0.13 ms | **165×** | 1.1× |
-| ranked full-text search | **0.12 ms** | 18 ms | 0.575 ms | **152×** | 4.8× |
-| group by status | **0.58 ms** | 62 ms | 0.75 ms | **107×** | 1.3× |
-| sorted, filtered page | **0.43 ms** | 1.05 ms | 6.39 ms | **2.4×** | 15× |
+| filtered count | **0.085 ms** | 88 ms | 15 ms | **1,031×** | 177× |
+| date-range count | **0.11 ms** | 18 ms | 0.12 ms | **167×** | 1.1× |
+| ranked full-text search | **0.125 ms** | 18 ms | 0.555 ms | **142×** | 4.4× |
+| group by status | **0.55 ms** | 62 ms | 0.68 ms | **112×** | 1.2× |
+| sorted, filtered page | **0.43 ms** | 0.935 ms | 6.20 ms | **2.2×** | 14× |
 
 ![Median time per query: sedimentdb, IndexedDB and SQLite at 100,000 documents](bench/charts/versus-100000.png)
 

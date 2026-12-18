@@ -55,3 +55,17 @@ test("crash recovery keeps every committed write and drops the torn tail", { tim
   assert.equal(reopened[0], (before[0] as number) + 1, "reopened count");
   assert.deepEqual(out[5], ["files", ["catalog.json"]], "no temporary files left");
 });
+
+test("a clean close publishes the WAL: the next open loads a segment, not WAL frames", { timeout: 60_000 }, async () => {
+  const root = useOpfs(); useWasm();
+  const db = await api.open("w", SCHEMA);
+  await db.write(Array.from({ length: 40 }, (_, i) => ({ type: "upsert" as const, index: "issues", key: id(i + 1), document: issue(i + 1) })));
+  assert.equal((await db.stats()).storage.segmentCount, 0, "written, not yet published");
+  const want = await db.query({ from: "issues", sort: [api.desc("createdAt")], limit: 40 });
+  await db.close();
+  assert.ok(fs.readdirSync(path.join(root, "w")).some(n => n.startsWith("segment-")), "close wrote a segment");
+  const again = await api.open("w");
+  assert.equal((await again.stats()).storage.segmentCount, 1);
+  assert.deepEqual((await again.query({ from: "issues", sort: [api.desc("createdAt")], limit: 40 })).hits, want.hits);
+  await again.close();
+});

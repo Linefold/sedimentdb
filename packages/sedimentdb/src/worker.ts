@@ -182,7 +182,10 @@ class Database {
     if (fresh && this.visible === 0n && this.catalog().indexes.length) await this.writeNow(frame(this.e.schema(4)));
     await this.afterOpen(orphans);
     this.check(schemas);
+    this.started = true;
   }
+  /** `start` finished: the database is open (a failed open closes without a checkpoint). */
+  private started = false;
   catalog(): { version: number; indexes: { name: string; source: unknown }[] } { return JSON.parse(this.catalogText); }
   /** The requested schema must equal the stored one (canonical JSON of {index: source}). */
   private check(schemas: Record<string, unknown> | undefined): void {
@@ -317,7 +320,11 @@ class Database {
   checkpoint(): void {
     clearTimeout(this.idleTimer); clearTimeout(this.ageTimer); this.idleTimer = this.ageTimer = undefined;
     if (this.failure || this.closing) return;
-    void this.run(async () => { if (this.walBytes > 0 && (await this.freezeOrStop())) for (let i = 0; i < 8 && (await this.compact()); i++); }).catch(() => {});
+    void this.run(() => this.publishWal(() => this.freezeOrStop())).catch(() => {});
+  }
+  /** Freeze what the WAL holds into a segment, then merge segments while the compaction policy selects some. */
+  private async publishWal(freeze: () => Promise<bigint>): Promise<void> {
+    if (this.walBytes > 0 && (await freeze())) for (let i = 0; i < 8 && (await this.compact()); i++);
   }
   private async freezeOrStop(durable = this.visible): Promise<bigint> {
     try { return await this.freeze(durable); } catch (e) { this.stop(e); }
@@ -741,6 +748,10 @@ class Database {
     clearTimeout(this.idleTimer); clearTimeout(this.ageTimer);
     for (const u of this.uploads.values()) clearTimeout(u.timer);
     this.txns.close();
+    // A clean close publishes what the WAL still holds, as the idle checkpoint would have: the next open then loads
+    // segments, whose documents are already indexed, instead of indexing every WAL frame again. A failure here is not
+    // reported (the WAL still holds every write; the next open replays it).
+    if (this.started) await this.run(() => this.publishWal(() => this.freeze())).catch(() => {});
     await this.tail.catch(() => {});
     this.dir.closeAll();
     for (const r of this.releases) r();

@@ -63,6 +63,9 @@ pub(crate) enum Pending { Query(read::Plan), Get(get::Get) }
 #[derive(Default)]
 pub struct Protocol {
     pub catalog: Catalog,
+    /// The catalog as loaded from its file (schema op 0) or created (op 3): recovery replays segments' schema changes
+    /// onto it, however often it runs.
+    pub(crate) stored_catalog: Catalog,
     pub(crate) open_transaction_limit: u32,
     /// Live indexes by name (created by createIndex mutations, not by the catalog alone).
     pub indexes: BTreeMap<String, IndexStore>,
@@ -114,10 +117,10 @@ impl Protocol {
     /// 3 create from index schemas, 4 the createIndex payload of every index.
     pub fn schema(&mut self, op: u32, input: &[u8]) -> Result<Vec<u8>> {
         match op {
-            0 => { self.catalog = Catalog::decode(input)?; Ok(Vec::new()) }
+            0 => { self.catalog = Catalog::decode(input)?; self.stored_catalog = self.catalog.clone(); Ok(Vec::new()) }
             1 => Ok(self.catalog.change(input)?.schema_record()),
             2 => Ok(if self.catalog.is_configured() { self.catalog.encode().into_bytes() } else { Vec::new() }),
-            3 => { self.catalog = Catalog::create(input)?; Ok(Vec::new()) }
+            3 => { self.catalog = Catalog::create(input)?; self.stored_catalog = self.catalog.clone(); Ok(Vec::new()) }
             4 if !self.catalog.is_configured() => Err(Error::invalid("no schema is configured yet")),
             4 => Ok(self.catalog.initial_payload()),
             _ => Err(Error::invalid(format!("schema operation {op} is unknown"))),
